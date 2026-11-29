@@ -1,15 +1,19 @@
-// The single 1Money items live in this device's database only (they can carry
-// people's names in their notes). What is synced are the monthly sums and the
-// skips (see cashflow.ts).
+// The single items live in this device's database. 1Money items are only on the
+// device that imported them (their notes can carry people's names);
+// PocketPilot's have no notes and reach every device through the sync repo
+// (cashflowRemote.ts). The monthly sums and the skips sync as prefs.
 
 import { db } from "./db";
 import {
   applyCashflowImport,
+  loadCashflow,
   loadCashflowSkips,
   reconcileSkips,
+  saveCashflow,
   saveCashflowSkips,
   type CashflowItem,
 } from "./cashflow";
+import { planRemoteCashflow, type RemoteCashflow } from "./cashflowRemote";
 import type { CashflowImport } from "./parsers/types";
 
 export async function loadCashflowItems(): Promise<CashflowItem[]> {
@@ -20,12 +24,56 @@ export async function loadCashflowItems(): Promise<CashflowItem[]> {
   }
 }
 
+/** Fired on window after the stored items changed. */
+export const ITEMS_EVENT = "pf-cashflow-items";
+
 /** The items of the given months are replaced by the new ones; other months stay. */
 export async function replaceCashflowItems(items: CashflowItem[], months: string[]) {
   await db.transaction("rw", db.cashflowItems, async () => {
     await db.cashflowItems.where("month").anyOf(months).delete();
     await db.cashflowItems.bulkPut(items);
   });
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(ITEMS_EVENT));
+}
+
+const REMOTE_KEY = "pf-cashflow-remote";
+
+/** The PocketPilot file this device took in last. */
+export interface RemoteCashflowState {
+  generatedAt: string;
+  /** Skips that found no item in it. */
+  dropped: number;
+}
+
+export function loadRemoteCashflowState(): RemoteCashflowState | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(REMOTE_KEY) ?? "null");
+    return typeof v?.generatedAt === "string" ? { generatedAt: v.generatedAt, dropped: Number(v.dropped) || 0 } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Take in the PocketPilot file, once per export (again if this device's items
+ * were cleared meanwhile). True when it changed something here.
+ */
+export async function importRemoteCashflow(remote: RemoteCashflow): Promise<boolean> {
+  const last = loadRemoteCashflowState();
+  if (last?.generatedAt === remote.generatedAt && (await db.cashflowItems.count()) > 0) return false;
+  const plan = planRemoteCashflow(remote, loadCashflow(), loadCashflowSkips());
+  // Items first (see importCashflow); the state before the prefs, so a view reloading on them reads it.
+  await replaceCashflowItems(plan.items, plan.covered);
+  try {
+    // Applied again, the skips are settled already: the first count stays.
+    const dropped = last?.generatedAt === remote.generatedAt ? last.dropped : plan.dropped;
+    localStorage.setItem(REMOTE_KEY, JSON.stringify({ generatedAt: remote.generatedAt, dropped }));
+  } catch {
+    /* ignore */
+  }
+  saveCashflowSkips(plan.skips);
+  saveCashflow(plan.months);
+  return true;
 }
 
 /**

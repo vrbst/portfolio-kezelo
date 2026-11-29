@@ -124,6 +124,13 @@ export default function Import() {
         info="Lightyear (.csv) és Magyar Államkincstár (.xls) kivonatokat, valamint az 1Money (.csv) exportját tölthetsz be; többet is egyszerre. Az 1Moneyból csak havi összegek kerülnek be."
       />
 
+      {loadCashflow().some((m) => m.source === "pocketpilot") && (
+        <p className="mb-3 text-sm text-[var(--color-muted)]">
+          A pénzáramlás a PocketPilotból érkezik, 1Money-exportot nem kell feltöltened. Ha mégis feltöltesz egyet, az
+          a benne szereplő hónapokat a következő PocketPilot-átvételig felülírja.
+        </p>
+      )}
+
       <motion.div
         onDragOver={(e) => {
           e.preventDefault();

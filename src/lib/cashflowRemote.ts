@@ -1,0 +1,146 @@
+// The cash flow PocketPilot hands over: cashflow/pocketpilot.json of the sync
+// repo, written on the owner's PC on payday (scripts/notify/cashflow/). Closed
+// payday months with their items (day, category, forints, account — no partner,
+// no note). Pure functions: the app, the bot and the writing job share them.
+
+import {
+  mergeCashflow,
+  monthSums,
+  reconcileSkips,
+  type CashflowItem,
+  type CashflowMonth,
+  type CashflowSkip,
+} from "./cashflow";
+
+export const REMOTE_CASHFLOW_PATH = "cashflow/pocketpilot.json";
+const VERSION = 1;
+
+/** [id, day, month index, 1 = income, category index, account index, forints] */
+type Row = [string, string, number, 0 | 1, number, number, number];
+
+export interface RemoteCashflowFile {
+  version: typeof VERSION;
+  /** ISO instant of the export: the months' importedAt. */
+  generatedAt: string;
+  months: { month: string; end: string }[];
+  categories: string[];
+  accounts: string[];
+  items: Row[];
+}
+
+export interface RemoteCashflow {
+  generatedAt: string;
+  months: CashflowMonth[];
+  items: CashflowItem[];
+}
+
+export function buildRemoteCashflow(
+  generatedAt: string,
+  months: { month: string; end: string }[],
+  items: Omit<CashflowItem, "note">[],
+): RemoteCashflowFile {
+  const categories: string[] = [];
+  const accounts: string[] = [];
+  const index = (list: string[], value: string) => {
+    const at = list.indexOf(value);
+    return at >= 0 ? at : list.push(value) - 1;
+  };
+  const monthAt = new Map(months.map((m, i) => [m.month, i]));
+  return {
+    version: VERSION,
+    generatedAt,
+    months: months.map(({ month, end }) => ({ month, end })),
+    categories,
+    accounts,
+    items: items.map((i): Row => {
+      const at = monthAt.get(i.month);
+      if (at === undefined) throw new Error(`Tétel ismeretlen hónapban: ${i.month}`);
+      return [i.id, i.day, at, i.kind === "income" ? 1 : 0, index(categories, i.category), index(accounts, i.account), i.huf];
+    }),
+  };
+}
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+/** The months and items of a stored file; throws on a damaged or newer one. */
+export function parseRemoteCashflow(text: string): RemoteCashflow {
+  const bad = () => new Error("A PocketPilot pénzáramlás-fájlja hibás vagy újabb verziójú.");
+  const f = JSON.parse(text) as Partial<RemoteCashflowFile> | null;
+  const { generatedAt, months, categories, accounts, items: rows } = f ?? {};
+  if (
+    f?.version !== VERSION ||
+    typeof generatedAt !== "string" ||
+    !Array.isArray(months) ||
+    !Array.isArray(categories) ||
+    !Array.isArray(accounts) ||
+    !Array.isArray(rows) ||
+    !months.every((m) => MONTH.test(m?.month) && DAY.test(m?.end))
+  )
+    throw bad();
+  const items = rows.map((r): CashflowItem => {
+    if (!Array.isArray(r)) throw bad();
+    const [id, day, m, income, c, a, huf] = r;
+    const month = months[m]?.month;
+    const category = categories[c];
+    const account = accounts[a];
+    if (
+      typeof id !== "string" ||
+      !DAY.test(day) ||
+      !month ||
+      typeof category !== "string" ||
+      typeof account !== "string" ||
+      !Number.isFinite(huf)
+    )
+      throw bad();
+    return { id, month, day, kind: income === 1 ? "income" : "expense", category, huf, account, note: "" };
+  });
+  const ends = new Map(months.map((m) => [m.month, m.end]));
+  return {
+    generatedAt,
+    items,
+    months: monthSums(items).map((m): CashflowMonth => {
+      const end = ends.get(m.month)!;
+      return { ...m, through: end, end, importedAt: generatedAt, source: "pocketpilot" };
+    }),
+  };
+}
+
+/**
+ * Skips made on other ids (the 1Money items) move to the item with the same
+ * month, side, category and amount. Equal items are interchangeable for the
+ * sums, so each skip takes the next free one.
+ */
+export function remapSkips(skips: CashflowSkip[], items: CashflowItem[]): CashflowSkip[] {
+  const ids = new Set(items.map((i) => i.id));
+  const taken = new Set(skips.filter((s) => ids.has(s.id)).map((s) => s.id));
+  return skips.map((s) => {
+    if (ids.has(s.id)) return s;
+    const match = items.find(
+      (i) =>
+        !taken.has(i.id) &&
+        i.month === s.month &&
+        i.kind === s.kind &&
+        i.category === s.category &&
+        Math.abs(i.huf - s.huf) < 0.5,
+    );
+    if (!match) return s;
+    taken.add(match.id);
+    return { ...s, id: match.id, huf: match.huf };
+  });
+}
+
+/**
+ * What the file changes on top of the stored data: its months that are not older
+ * than the stored copy (a later 1Money import keeps its month), their items, and
+ * the skips moved to them.
+ */
+export function planRemoteCashflow(remote: RemoteCashflow, stored: CashflowMonth[], skips: CashflowSkip[]) {
+  const have = new Map(stored.map((m) => [m.month, m.importedAt ?? ""]));
+  const taken = remote.months.filter((m) => m.importedAt >= (have.get(m.month) ?? ""));
+  const covered = taken.map((m) => m.month);
+  const monthSet = new Set(covered);
+  const items = remote.items.filter((i) => monthSet.has(i.month));
+  const { kept, dropped } = reconcileSkips(remapSkips(skips, items), items, covered);
+  return { months: mergeCashflow(stored, taken), covered, items, skips: kept, dropped: dropped.length };
+}

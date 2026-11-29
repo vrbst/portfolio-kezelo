@@ -44,6 +44,8 @@ export interface NotifyEnv {
   hubKey: string;
   /** The app's address, linked from the Telegram digest. */
   appUrl: string;
+  /** PocketPilot's cash flow export (cashflow/): its folder, the accounts left out and the first month taken over. */
+  pocketPilot: { root: string; excludeAccounts: string[]; from?: string };
 }
 
 function parseEnvFile(): Record<string, string> {
@@ -112,6 +114,12 @@ export function loadEnv(): NotifyEnv {
     hubUrl: e.MY_CLAUDE_HUB_URL || "http://127.0.0.1:7420",
     hubKey: e.MY_CLAUDE_HUB_KEY || "",
     appUrl: e.APP_URL || "https://vrbst.github.io/portfolio-kezelo/",
+    pocketPilot: {
+      root: e.POCKETPILOT_ROOT || resolve(ROOT, "..", "pocketpilot"),
+      // The meal card only buys food: not part of the portfolio's cash flow.
+      excludeAccounts: (e.POCKETPILOT_EXCLUDE ?? "szep-huf").split(",").map((s) => s.trim()).filter(Boolean),
+      from: e.POCKETPILOT_FROM || undefined,
+    },
   };
 }
 

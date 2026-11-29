@@ -58,7 +58,10 @@ import { loadState, updateState, type EventSlot, type State } from "./state";
 import { isDeepGlideAlert, updateGlideSignals } from "../../src/lib/rebalance";
 import { bypassesQuietHours, type Alert } from "../../src/lib/alerts";
 import { consolidatedHoldings } from "../../src/lib/portfolio";
+import { CASHFLOW_JOB, runCashflowJob, type CashflowJobDeps } from "./cashflow/job";
+import { runPocketPilotExport } from "./cashflow/pocketpilot";
 import {
+  fetchLiveHistory,
   fetchSymbolQuote,
   findSymbolQuote,
   intradaySwing,
@@ -183,6 +186,8 @@ export interface Deps {
   /** The Telegram conversation about the portfolio: its AI and history file (chat/). */
   chat?: () => ChatDeps;
   aiUsageFile?: string;
+  /** PocketPilot's cash flow export → the sync repo (cashflow/). */
+  cashflow?: () => CashflowJobDeps;
   /** Called with each request before it is handled (run_id and job deadline of the AI calls). */
   bindRequest?: (req: HubRequest) => void;
   /** SVG → PNG for /chart (default: headless Chromium); a test seam. */
@@ -275,6 +280,12 @@ export function defaultDeps(): Deps {
       profile: () => loadProfile(),
     }),
     aiUsageFile,
+    cashflow: () => ({
+      run: () => runPocketPilotExport(env.pocketPilot),
+      rates: async (currencies) => (await fetchLiveHistory([], "10y", currencies)).fx,
+      store: repoStore(env.syncRepo, newsGithubToken),
+      stateFile: resolve(NOTIFY_DIR, "pocketpilot-cashflow.json"),
+    }),
     runJob: hubRunJob,
     profile: () => loadProfile(),
     fundamentals: () => {
@@ -475,6 +486,7 @@ export async function handleRequest(req: HubRequest, deps: Deps): Promise<HubRes
       if (req.job === "news-morning") return news(deps, "morning", req.manual === true);
       if (req.job === "news-evening") return news(deps, "evening", req.manual === true);
       if (req.job === ANALYSIS_JOB) return analysisJob(deps, req.manual === true);
+      if (req.job === CASHFLOW_JOB) return cashflowJob(deps, req.manual === true);
       if (req.job === CHAT_JOB) return chatJob(deps);
       if (req.job === WHY_JOB) return whyMoved(deps);
       if (req.job === EVENT_JOB) return eventsJob(deps);
@@ -1092,6 +1104,16 @@ async function latestNews(query: string, deps: Deps, fromButton: boolean): Promi
     messages: [{ ...msg(note + newsText(digest, ctx, nd.appUrl)), ...(hasAssets ? { buttons: newsButtons(assets, NEWS_ALL) } : {}) }],
     ...edit,
   };
+}
+
+// ---- the cash flow from PocketPilot ---------------------------------------
+
+/** Job "pocketpilot-cashflow" (cashflow/job.ts): on payday the closed month → the sync repo. */
+async function cashflowJob(deps: Deps, manual: boolean): Promise<HubResponse> {
+  if (!deps.cashflow) return fail("A PocketPilot pénzáramlás nincs beállítva.");
+  const run = await runCashflowJob(deps.cashflow(), new Date(), manual);
+  if (run.error) return fail(run.error);
+  return { v: 1, messages: run.message ? [msg(esc(run.message))] : [] };
 }
 
 // ---- the nightly AI analysis --------------------------------------------

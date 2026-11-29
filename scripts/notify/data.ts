@@ -65,7 +65,10 @@ import {
   loadCashflow,
   loadCashflowSettings,
   loadCashflowSkips,
+  saveCashflow,
+  saveCashflowSkips,
 } from "../../src/lib/cashflow";
+import { REMOTE_CASHFLOW_PATH, parseRemoteCashflow, planRemoteCashflow } from "../../src/lib/cashflowRemote";
 import {
   accountContext,
   missingVenueAlerts,
@@ -194,6 +197,30 @@ async function loadOutlook(env: NotifyEnv): Promise<OutlookFile | null> {
   return text ? validateOutlookFile(JSON.parse(text)) : null;
 }
 
+/**
+ * cashflow/pocketpilot.json of the sync repo (the payday job writes it): the
+ * bot takes it in like the app does, so it sees the months before any device
+ * has synced them. Best-effort, cached for half an hour.
+ */
+async function applyPocketPilotCashflow(env: NotifyEnv): Promise<void> {
+  const [owner, repo] = env.syncRepo.split("/");
+  try {
+    const text = await withTimeout(
+      cachedText(resolvePath(NOTIFY_DIR, "cashflow-cache.json"), Date.now(), async () =>
+        (await getRepoFile({ token: githubToken(), owner, repo, path: "" }, REMOTE_CASHFLOW_PATH))?.text ?? null,
+      ),
+      15_000,
+      null,
+    );
+    if (!text) return;
+    const plan = planRemoteCashflow(parseRemoteCashflow(text), loadCashflow(), loadCashflowSkips());
+    saveCashflowSkips(plan.skips);
+    saveCashflow(plan.months);
+  } catch (e) {
+    console.error("pocketpilot cash flow:", (e as Error).message);
+  }
+}
+
 /** Live quotes are best-effort: a Yahoo hiccup must not break a report. */
 export async function withTimeout<T>(p: Promise<T>, ms: number, fallback: T) {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -261,6 +288,7 @@ export async function loadContext(env: NotifyEnv, aiUsageFile?: string): Promise
   // Planning prefs (savings goals, forecast settings…) → the lib's storage.
   installLocalStorage();
   applyRemotePrefs(snapshot.prefs);
+  await applyPocketPilotCashflow(env);
 
   const tickerTypes = new Set(["etf", "stock", "fund"]);
   const targets = snapshot.instruments

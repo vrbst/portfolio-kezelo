@@ -267,6 +267,33 @@ test.describe("cash flow page (1Money)", () => {
     expect(await readableSecrets(page, CASHFLOW_CATEGORIES), "readable in privacy mode").toEqual([]);
   });
 
+  test("PocketPilot's file in the sync repo brings its months with the items", async ({ page }) => {
+    const errors = await openSeeded(page, { sync: true });
+    const file = {
+      version: 1,
+      generatedAt: "2026-10-12T07:10:00.000Z",
+      months: [{ month: "2026-09", end: "2026-09-29" }],
+      categories: ["Teszt-Lakás", "Teszt-Fizetés"],
+      accounts: ["Teszt-Bank"],
+      items: [
+        ["pp:1", "2026-09-03", 0, 0, 0, 0, 111111],
+        ["pp:2", "2026-08-31", 0, 1, 1, 0, 777000],
+      ],
+    };
+    await page.route(/api\.github\.com\/repos\/teszt\/adat\/contents\//, (r) =>
+      new URL(r.request().url()).pathname.endsWith("/cashflow/pocketpilot.json")
+        ? r.fulfill({ json: { sha: "s", content: Buffer.from(JSON.stringify(file), "utf8").toString("base64") } })
+        : r.fulfill({ status: 404, body: "" }),
+    );
+    await page.reload();
+    await show(page, "/cashflow");
+    await expect(page.getByTestId("cf-source")).toContainText("PocketPilot");
+    const main = page.locator("main");
+    await main.getByRole("button", { name: /Teszt-Lakás/ }).click();
+    await expect(page.getByTestId("cf-item").filter({ hasText: "Teszt-Bank" })).toHaveCount(1);
+    expect(errors).toEqual([]);
+  });
+
   test("a category can be left out of the averages", async ({ page }) => {
     await openSeeded(page);
     await show(page, "/cashflow");

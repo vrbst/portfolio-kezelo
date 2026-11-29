@@ -5,7 +5,7 @@ import { PageHeader, Card, StatCard, EmptyState, Amt } from "../components/ui";
 import CashflowChart from "../components/CashflowChart";
 import CashflowItemList from "../components/CashflowItemList";
 import InfoTip from "../components/InfoTip";
-import { loadCashflowItems } from "../lib/cashflowItems";
+import { ITEMS_EVENT, loadCashflowItems, loadRemoteCashflowState } from "../lib/cashflowItems";
 import {
   useCashflow,
   useCashflowSettings,
@@ -28,7 +28,7 @@ import {
   monthLabel,
   saveCashflowSettings,
 } from "../lib/cashflow";
-import { formatMoney, formatPercent } from "../lib/format";
+import { formatDateTime, formatMoney, formatPercent } from "../lib/format";
 
 const RANGES = [
   { n: 6, label: "6 hónap" },
@@ -45,15 +45,24 @@ export default function Cashflow() {
   const settings = useCashflowSettings();
   const [range, setRange] = useState<number>(12);
 
-  // The single items live on this device only; reload after every import.
+  // The single items are in this device's database; reload after every import.
   const [items, setItems] = useState<CashflowItem[] | null>(null);
   useEffect(() => {
     let live = true;
-    void loadCashflowItems().then((all) => live && setItems(all));
+    const reload = () => void loadCashflowItems().then((all) => live && setItems(all));
+    reload();
+    window.addEventListener(ITEMS_EVENT, reload);
     return () => {
       live = false;
+      window.removeEventListener(ITEMS_EVENT, reload);
     };
   }, [rawMonths]);
+  // PocketPilot's payday months: when the last handover was made.
+  const pocketPilotAt = rawMonths.reduce(
+    (at, m) => (m.source === "pocketpilot" && m.importedAt > at ? m.importedAt : at),
+    "",
+  );
+  const lostSkips = pocketPilotAt ? (loadRemoteCashflowState()?.dropped ?? 0) : 0;
   const [open, setOpen] = useState<string[]>([]);
   const skippedIds = useMemo(() => new Set(skips.map((s) => s.id)), [skips]);
 
@@ -110,7 +119,7 @@ export default function Cashflow() {
         <PageHeader title="Pénzáramlás" />
         <EmptyState
           title="Még nincs bevétel- és kiadásadat"
-          description="Az 1Money-ban készíts CSV-exportot, és töltsd fel az Importálás oldalon. A havi összegek szinkronizálódnak, az egyes tételek csak ezen az eszközön maradnak."
+          description="A PocketPilot adatai a fizetésnapi átvétel után a felhő-szinkronnal érkeznek meg. Enélkül az 1Money-ban készíts CSV-exportot, és töltsd fel az Importálás oldalon."
           action={
             <Link to="/import" className="btn-primary">
               Importálás
@@ -144,7 +153,11 @@ export default function Cashflow() {
     <div>
       <PageHeader
         title="Pénzáramlás"
-        info="Havi bevétel és kiadás az 1Money-exportból. A kategóriák összegei és a kihúzott tételek szinkronizálódnak, az egyes tételek (számlával, megjegyzéssel) csak azon az eszközön vannak meg, ahol a CSV-t importáltad. A kategória nevére kattintva lenyílnak a tételei, és egyenként kihúzhatod őket. Az átlag csak a lezárt hónapokból számol. Ha megadod az átlag kezdetét, a grafikon és a kategóriák is csak az azóta eltelt hónapokat mutatják."
+        info={`${
+          pocketPilotAt
+            ? "Havi bevétel és kiadás a PocketPilotból, fizetésnaptól fizetésnapig (a hónap utolsó munkanapja már a következő hónap). Fizetésnapon érkezik a lezárt hónap, a tételeivel együtt (közlemény és partner nélkül), minden szinkronizált eszközre."
+            : "Havi bevétel és kiadás az 1Money-exportból. A kategóriák összegei és a kihúzott tételek szinkronizálódnak, az egyes tételek (számlával, megjegyzéssel) csak azon az eszközön vannak meg, ahol a CSV-t importáltad."
+        } A kategória nevére kattintva lenyílnak a tételei, és egyenként kihúzhatod őket. Az átlag csak a lezárt hónapokból számol. Ha megadod az átlag kezdetét, a grafikon és a kategóriák is csak az azóta eltelt hónapokat mutatják.`}
         subtitle={
           last
             ? `${monthLabel(shown[0].month, true)} – ${monthLabel(last.month, true)}${last.complete ? "" : " (az utolsó hónap még nem teljes)"}`
@@ -165,6 +178,14 @@ export default function Cashflow() {
           </div>
         }
       />
+
+      {pocketPilotAt && (
+        <p className="mb-3 text-sm text-[var(--color-muted)]" data-testid="cf-source">
+          Forrás: PocketPilot, utoljára átvéve: {formatDateTime(pocketPilotAt)}.
+          {lostSkips > 0 &&
+            ` ${lostSkips} korábbi kihúzáshoz nem találtam tételt, ezeket újra ki kell húznod, ha még számítanak.`}
+        </p>
+      )}
 
       <Card className="mb-3 p-4">
         <div className="flex flex-wrap items-center gap-3">
@@ -517,7 +538,7 @@ export default function Cashflow() {
             checked={settings.remind}
             onChange={(e) => saveCashflowSettings({ ...settings, remind: e.target.checked })}
           />
-          Havi teendő: szóljon, ha az előző hónap 1Money-exportja hiányzik
+          Havi teendő: szóljon, ha az előző hónap {pocketPilotAt ? "adata" : "1Money-exportja"} hiányzik
         </label>
       </Card>
     </div>

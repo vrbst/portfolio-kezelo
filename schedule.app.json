@@ -66,6 +66,18 @@
       "expectSuccessWithin": "4d"
     },
     {
+      "id": "pocketpilot-cashflow",
+      "description": "Pénzáramlás a PocketPilotból: fizetésnapon (a hónap utolsó munkanapja) a lezárt hónap a szinkron-repóba; egy héttel később javító futás; más napon nem csinál semmit",
+      "at": [
+        "09:10",
+        "13:10"
+      ],
+      "catchUp": "run",
+      "catchUpWindow": "12h",
+      "timeout": "5m",
+      "expectSuccessWithin": "2d"
+    },
+    {
       "id": "fundamentals",
       "description": "Papír-adatok (P/E, szektorok, top tételek) a tartott papírokra a Yahoo-ról; 3 nap folyamatos hiba után szól",
       "at": "06:40",

@@ -295,8 +295,8 @@ const MONTH_NAMES = [
 ];
 
 /**
- * Monthly nudge: the previous month's 1Money export is missing (or was taken
- * before that month ended). Only for those who have imported one before, and
+ * Monthly nudge: the previous month's data is missing (or the export was taken
+ * before that month ended). Only for those who have cash flow data already, and
  * it fulfils itself with the import. `day` is today's local "YYYY-MM-DD".
  */
 export function cashflowImportAlerts(months: CashflowMonth[], day: string): Alert[] {
@@ -308,6 +308,18 @@ export function cashflowImportAlerts(months: CashflowMonth[], day: string): Aler
   const covered = have ? isComplete(have) : months.some((m) => m.month > prev && m.through >= monthEnd(prev));
   if (covered) return [];
   const name = `${prev.slice(0, 4)}. ${MONTH_NAMES[+prev.slice(5, 7) - 1]}`;
+  // Fed by PocketPilot there is nothing to export by hand: its payday run is overdue.
+  if (months.some((m) => m.source === "pocketpilot"))
+    return [
+      {
+        id: `cashflow-import:${prev}`,
+        severity: "info",
+        title: `A PocketPilot pénzáramlása nem jött meg – ${name}`,
+        detail: `A fizetésnapi átvétel még nem hozta meg a(z) ${name} adatait. Ellenőrizd, hogy a PC és az ütemező futott-e (portfólió, pocketpilot-cashflow job).`,
+        to: "/cashflow",
+        actionLabel: "Pénzáramlás",
+      },
+    ];
   return [
     {
       id: `cashflow-import:${prev}`,
