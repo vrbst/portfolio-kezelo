@@ -1,6 +1,6 @@
-// Household cash flow: monthly income and spending sums imported from an
-// 1Money export. Only sums per month and category are stored (a synced pref),
-// never single items. Planning reads the averages; nothing here is a forecast.
+// Household cash flow: monthly income and spending sums from PocketPilot (see
+// cashflowRemote.ts) or an 1Money export. The synced pref holds sums per month
+// and category only. Planning reads the averages; nothing here is a forecast.
 
 import { touchPref } from "./prefs";
 import { addDaysIso } from "./day";
@@ -19,6 +19,10 @@ export interface CashflowMonth {
   through: string;
   /** ISO instant of the import — the newer import of a month wins. */
   importedAt: string;
+  /** The month's last day when it is not the calendar one (a payday month). */
+  end?: string;
+  /** Unset = an 1Money export. */
+  source?: "pocketpilot";
 }
 
 /**
@@ -284,7 +288,6 @@ export function prevMonth(month: string): string {
   return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`;
 }
 
-/** The export reaches past the month's end — nothing more will be added to it. */
 /** "2026-08" → "aug. 26" / "2026. augusztus". */
 export function monthLabel(month: string, long = false): string {
   const d = new Date(+month.slice(0, 4), +month.slice(5, 7) - 1, 1);
@@ -294,7 +297,33 @@ export function monthLabel(month: string, long = false): string {
   ).format(d);
 }
 
-export const isComplete =(m: CashflowMonth): boolean => m.through >= monthEnd(m.month);
+/** The data reaches the month's end — nothing more will be added to it. */
+export const isComplete = (m: CashflowMonth): boolean => m.through >= (m.end ?? monthEnd(m.month));
+
+export type CashflowSums = Pick<CashflowMonth, "month" | "income" | "expense" | "incomeBy" | "expenseBy">;
+
+/** Items → whole-forint sums per month and category, oldest month first. */
+export function monthSums(items: Pick<CashflowItem, "month" | "kind" | "category" | "huf">[]): CashflowSums[] {
+  const months = new Map<string, CashflowSums>();
+  for (const i of items) {
+    const m = months.get(i.month) ?? { month: i.month, income: 0, expense: 0, incomeBy: {}, expenseBy: {} };
+    const by = i.kind === "income" ? m.incomeBy : m.expenseBy;
+    by[i.category] = (by[i.category] ?? 0) + i.huf;
+    m[i.kind] += i.huf;
+    months.set(i.month, m);
+  }
+  const round = (by: Record<string, number>) =>
+    Object.fromEntries(Object.entries(by).map(([k, v]) => [k, Math.round(v)]));
+  return [...months.values()]
+    .map((m) => ({
+      month: m.month,
+      income: Math.round(m.income),
+      expense: Math.round(m.expense),
+      incomeBy: round(m.incomeBy),
+      expenseBy: round(m.expenseBy),
+    }))
+    .sort((a, b) => a.month.localeCompare(b.month));
+}
 
 /** Key of an excluded category: a name can be on both sides ("Egyéb"). */
 export const excludeKey = (kind: "income" | "expense", name: string): string => `${kind}:${name}`;

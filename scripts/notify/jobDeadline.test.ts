@@ -42,7 +42,7 @@ describe("jobDeadline", () => {
 
   it("every AI job in the descriptor has a deadline (none forgotten)", () => {
     const d = JSON.parse(readFileSync(resolve(ROOT, "schedule.app.json"), "utf8")) as { jobs: { id: string }[] };
-    const withoutAi = ["tick", "fundamentals", "outlook"];
+    const withoutAi = ["tick", "fundamentals", "outlook", "pocketpilot-cashflow"];
     for (const j of d.jobs.filter((x) => !withoutAi.includes(x.id)))
       expect(DEADLINE_JOBS as readonly string[], j.id).toContain(j.id);
   });

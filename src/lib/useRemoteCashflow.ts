@@ -1,0 +1,38 @@
+import { useEffect } from "react";
+import { usePortfolio, useAlertsReadiness } from "./store";
+import { REMOTE_CASHFLOW_PATH, parseRemoteCashflow } from "./cashflowRemote";
+import { importRemoteCashflow } from "./cashflowItems";
+
+/** The file changes about twice a month: looked at again this often at most. */
+const REFRESH_MS = 60 * 60_000;
+
+/**
+ * Takes in PocketPilot's cash flow from the sync repo — only once this device
+ * reflects the cloud copy, so its skips are moved on top of the synced ones.
+ * Best-effort: a failure is logged and the next visit tries again.
+ */
+export function useRemoteCashflow() {
+  const target = usePortfolio((s) => s.syncTarget);
+  const ready = useAlertsReadiness() === "ready";
+  useEffect(() => {
+    if (!target || !ready) return;
+    let at = 0;
+    const take = async () => {
+      if (Date.now() - at < REFRESH_MS) return;
+      at = Date.now();
+      try {
+        const file = await target.store.read(REMOTE_CASHFLOW_PATH);
+        if (file) await importRemoteCashflow(parseRemoteCashflow(file.text));
+      } catch (e) {
+        at = 0;
+        console.warn("PocketPilot cash flow:", e);
+      }
+    };
+    void take();
+    const onShow = () => {
+      if (document.visibilityState === "visible") void take();
+    };
+    document.addEventListener("visibilitychange", onShow);
+    return () => document.removeEventListener("visibilitychange", onShow);
+  }, [target, ready]);
+}

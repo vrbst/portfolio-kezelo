@@ -20,6 +20,7 @@ import {
   useAlertsReadiness,
 } from "./lib/store";
 import { isSnappy, useSkin } from "./lib/skin";
+import { useRemoteCashflow } from "./lib/useRemoteCashflow";
 
 /** Re-fetch live prices at most this often when refreshing on tab focus. */
 const REFRESH_MS = 5 * 60 * 1000;
@@ -40,6 +41,8 @@ export default function App() {
   useEffect(() => {
     load();
   }, [load]);
+
+  useRemoteCashflow();
 
   // Once local data is loaded, pull from the cloud if it has a newer copy, and
   // fetch the daily chart history for every held security.

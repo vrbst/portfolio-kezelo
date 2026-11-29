@@ -68,6 +68,19 @@
 - Az árfolyam-kilátás (böngészős, `src/lib/ai.ts`) továbbra is a saját API-kulccsal megy (böngészős kivétel, lásd a közös CONVENTIONS).
 - Chrome a nyilvános oldalról (GitHub Pages) a loopbackre először engedélyt kérhet („helyi hálózat elérése”): egyszer engedélyezni kell.
 
+## Pénzáramlás a PocketPilotból
+- A `pocketpilot-cashflow` job (`scripts/notify/cashflow/`, naponta 09:10 és 13:10) fizetésnapon (a hónap utolsó munkanapja, `huCalendar`) a lezárt hónapot
+  a szinkron-repó `cashflow/pocketpilot.json` fájljába írja. 09:10-kor fizetés nélkül vár, 13:10-kor mindenképp átveszi; kihagyott napot pótol,
+  egy héttel később csendben javít (késve könyvelt kártyás tételek). Más napon a PocketPilotot sem kérdezi. Kézi futtatás bármelyik napon átveszi.
+- Az adat a PocketPilot csak olvasó `cli.ts cashflow-export` parancsából jön (`POCKETPILOT_ROOT`, ennek hiányában `..\pocketpilot`): 1. profil, lezárt
+  **fizetésnapi** hónapok, tételenként nap, kategória, összeg, számla. Partner és közlemény soha. `POCKETPILOT_EXCLUDE` (alap: `szep-huf`) a kimaradó számlák,
+  `POCKETPILOT_FROM` (`YYYY-MM`) az első átvett hónap; a korábbiak az appban változatlanok (1Money-import). Mindhárom a `.notify/.env`-ben.
+- A tételek tudatosan a privát szinkron-repóba is bekerülnek (a tulajdonos döntése, 2026-11-28; a PocketPilot „csak PC és telefon” szabályának kivétele).
+- Az app (`useRemoteCashflow`) és a bot (`data.ts`) ugyanazzal a tiszta függvénnyel veszi be (`src/lib/cashflowRemote.ts` `planRemoteCashflow`):
+  az újabb 1Money-import hónapja megmarad, a régi kihúzások az azonos hónapú, irányú, kategóriájú és összegű tételre kerülnek át.
+- Fizetésnapi hónapnak saját vége van (`CashflowMonth.end`): a lezártságot az `isComplete` dönti el, ne a naptári `monthEnd`.
+- A `data.json`-t a job nem írja (versenyhelyzet lenne a böngészővel).
+
 ## Telegram-beszélgetés a portfólióról (szabad szöveg)
 - Minden nem-parancs üzenet (`tg-hub.app.json` `freeText: true`) kérdés az AI-nak, a my-claude-hubon át (Opus, WebSearch/WebFetch; modell: `CHAT_MODEL`).
   Kivétel: a `/maradek` utáni várt összeg (`expectText`). `/uj` új beszélgetést kezd.

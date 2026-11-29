@@ -1,6 +1,6 @@
 import { parseCsv } from "./csv";
 import { emptyParsed, type ParsedImport } from "./types";
-import type { CashflowItem, CashflowMonth } from "../cashflow";
+import { monthSums, type CashflowItem } from "../cashflow";
 import { hashId } from "./util";
 
 // 1Money (Android) CSV export: one row per expense / income / transfer.
@@ -34,20 +34,12 @@ function hufAmount(row: Record<string, string>): number | undefined {
   return side !== "" && Number.isFinite(n) ? n : undefined;
 }
 
-function addTo(map: Record<string, number>, key: string, value: number) {
-  map[key] = (map[key] ?? 0) + value;
-}
-
-const roundMap = (m: Record<string, number>): Record<string, number> =>
-  Object.fromEntries(Object.entries(m).map(([k, v]) => [k, Math.round(v)]));
-
 export function parseOneMoney(fileName: string, text: string, now = new Date()): ParsedImport {
   const out = emptyParsed(fileName);
   const rows = parseCsv(text);
   const header = (rows[0] ?? []).map((h) => h.trim());
   const at = (r: string[], name: string) => r[header.indexOf(name)]?.trim() ?? "";
 
-  const months = new Map<string, CashflowMonth>();
   const items: CashflowItem[] = [];
   const seen = new Map<string, number>();
   let last = "";
@@ -91,23 +83,11 @@ export function parseOneMoney(fileName: string, text: string, now = new Date()):
       account,
       note,
     });
-    const cur =
-      months.get(month) ??
-      ({ month, income: 0, expense: 0, incomeBy: {}, expenseBy: {}, through: "", importedAt: "" } as CashflowMonth);
-    const category = at(r, "FIÓKBA/KATEGÓRIÁHOZ") || "Egyéb";
-    if (type === "Bevétel") {
-      cur.income += huf;
-      addTo(cur.incomeBy, category, huf);
-    } else {
-      cur.expense += huf;
-      addTo(cur.expenseBy, category, huf);
-    }
-    months.set(month, cur);
   }
 
   if (unconverted > 0)
     out.warnings.push(`${fileName}: ${unconverted} tétel kimaradt, mert nincs forintos összegük.`);
-  if (months.size === 0) {
+  if (items.length === 0) {
     out.warnings.push(`${fileName}: nem találtam bevételt vagy kiadást az 1Money-exportban.`);
     return out;
   }
@@ -120,17 +100,7 @@ export function parseOneMoney(fileName: string, text: string, now = new Date()):
     items,
     through,
     skippedTransfers: skipped,
-    months: [...months.values()]
-      .map((c) => ({
-        ...c,
-        income: Math.round(c.income),
-        expense: Math.round(c.expense),
-        incomeBy: roundMap(c.incomeBy),
-        expenseBy: roundMap(c.expenseBy),
-        through,
-        importedAt,
-      }))
-      .sort((a, b) => a.month.localeCompare(b.month)),
+    months: monthSums(items).map((m) => ({ ...m, through, importedAt })),
   };
   return out;
 }

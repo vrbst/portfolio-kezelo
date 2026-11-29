@@ -2,9 +2,9 @@ import type { CashflowItem } from "../lib/cashflow";
 import { formatDate, formatMoney } from "../lib/format";
 
 /**
- * The single items of one category: each can be taken out of the figures. Kept
- * on this device only (see cashflowItems.ts); the note and the account are
- * personal, so they blur in privacy mode.
+ * The single items of one category: each can be taken out of the figures (see
+ * cashflowItems.ts); the note and the account are personal, so they blur in
+ * privacy mode.
  */
 export default function CashflowItemList({
   name,
@@ -19,6 +19,8 @@ export default function CashflowItemList({
   onToggle: (item: CashflowItem) => void;
 }) {
   const out = items.filter((i) => skipped.has(i.id)).length;
+  // PocketPilot's items carry no note: no empty column for them.
+  const notes = items.some((i) => i.note);
   return (
     <div className="bg-[var(--color-surface)]/50">
       <p className="px-4 py-2 text-xs text-[var(--color-muted)]" data-testid="cf-items-summary">
@@ -32,7 +34,7 @@ export default function CashflowItemList({
               <th className="px-2 py-1.5 font-medium">Dátum</th>
               <th className="px-2 py-1.5 text-right font-medium">Összeg</th>
               <th className="px-2 py-1.5 font-medium">Számla</th>
-              <th className="px-2 py-1.5 font-medium">Megjegyzés</th>
+              {notes && <th className="px-2 py-1.5 font-medium">Megjegyzés</th>}
             </tr>
           </thead>
           <tbody>
@@ -55,7 +57,7 @@ export default function CashflowItemList({
                   <td className="whitespace-nowrap px-2 py-1.5 tabular-nums">{formatDate(it.day)}</td>
                   <td className="amt whitespace-nowrap px-2 py-1.5 text-right tabular-nums">{formatMoney(it.huf)}</td>
                   <td className="priv px-2 py-1.5 text-[var(--color-muted)]">{it.account}</td>
-                  <td className="priv px-2 py-1.5">{it.note}</td>
+                  {notes && <td className="priv px-2 py-1.5">{it.note}</td>}
                 </tr>
               );
             })}
