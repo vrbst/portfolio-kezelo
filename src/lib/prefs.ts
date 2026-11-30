@@ -233,6 +233,8 @@ export function syncedPrefKeys(): string[] {
 export function clearSyncedPrefs() {
   try {
     for (const key of syncedPrefKeys()) localStorage.removeItem(key);
+    // Kept per device, but personal all the same (cashflowItems.ts, brokerFlows.ts).
+    for (const key of ["pf-broker-flows", "pf-cashflow-remote"]) localStorage.removeItem(key);
   } catch {
     /* ignore */
   }

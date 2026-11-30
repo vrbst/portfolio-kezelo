@@ -61,7 +61,7 @@ describe("PocketPilot cash flow file", () => {
 
   it("refuses a damaged or newer file", () => {
     const good = JSON.parse(file([item("a")]));
-    expect(() => parseRemoteCashflow(JSON.stringify({ ...good, version: 2 }))).toThrow();
+    expect(() => parseRemoteCashflow(JSON.stringify({ ...good, version: 3 }))).toThrow();
     expect(() => parseRemoteCashflow(JSON.stringify({ ...good, items: [["a", "2026-11-05", 7, 0, 0, 0, 1]] }))).toThrow();
     expect(() => parseRemoteCashflow("null")).toThrow();
   });

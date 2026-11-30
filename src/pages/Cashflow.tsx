@@ -155,7 +155,7 @@ export default function Cashflow() {
         title="Pénzáramlás"
         info={`${
           pocketPilotAt
-            ? "Havi bevétel és kiadás a PocketPilotból, fizetésnaptól fizetésnapig (a hónap utolsó munkanapja már a következő hónap). Fizetésnapon érkezik a lezárt hónap, a tételeivel együtt (közlemény és partner nélkül), minden szinkronizált eszközre."
+            ? "Havi bevétel és kiadás a PocketPilotból, fizetésnaptól fizetésnapig (a hónap utolsó munkanapja már a következő hónap). A banki frissítések után érkeznek a tételek (közlemény és partner nélkül) minden szinkronizált eszközre, a folyó hónapé is."
             : "Havi bevétel és kiadás az 1Money-exportból. A kategóriák összegei és a kihúzott tételek szinkronizálódnak, az egyes tételek (számlával, megjegyzéssel) csak azon az eszközön vannak meg, ahol a CSV-t importáltad."
         } A kategória nevére kattintva lenyílnak a tételei, és egyenként kihúzhatod őket. Az átlag csak a lezárt hónapokból számol. Ha megadod az átlag kezdetét, a grafikon és a kategóriák is csak az azóta eltelt hónapokat mutatják.`}
         subtitle={

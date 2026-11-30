@@ -486,7 +486,7 @@ export async function handleRequest(req: HubRequest, deps: Deps): Promise<HubRes
       if (req.job === "news-morning") return news(deps, "morning", req.manual === true);
       if (req.job === "news-evening") return news(deps, "evening", req.manual === true);
       if (req.job === ANALYSIS_JOB) return analysisJob(deps, req.manual === true);
-      if (req.job === CASHFLOW_JOB) return cashflowJob(deps, req.manual === true);
+      if (req.job === CASHFLOW_JOB) return cashflowJob(deps);
       if (req.job === CHAT_JOB) return chatJob(deps);
       if (req.job === WHY_JOB) return whyMoved(deps);
       if (req.job === EVENT_JOB) return eventsJob(deps);
@@ -1108,10 +1108,10 @@ async function latestNews(query: string, deps: Deps, fromButton: boolean): Promi
 
 // ---- the cash flow from PocketPilot ---------------------------------------
 
-/** Job "pocketpilot-cashflow" (cashflow/job.ts): on payday the closed month → the sync repo. */
-async function cashflowJob(deps: Deps, manual: boolean): Promise<HubResponse> {
+/** Job "pocketpilot-cashflow" (cashflow/job.ts): the payday months → the sync repo. */
+async function cashflowJob(deps: Deps): Promise<HubResponse> {
   if (!deps.cashflow) return fail("A PocketPilot pénzáramlás nincs beállítva.");
-  const run = await runCashflowJob(deps.cashflow(), new Date(), manual);
+  const run = await runCashflowJob(deps.cashflow(), new Date());
   if (run.error) return fail(run.error);
   return { v: 1, messages: run.message ? [msg(esc(run.message))] : [] };
 }

@@ -270,9 +270,10 @@ test.describe("cash flow page (1Money)", () => {
   test("PocketPilot's file in the sync repo brings its months with the items", async ({ page }) => {
     const errors = await openSeeded(page, { sync: true });
     const file = {
-      version: 1,
+      version: 2,
       generatedAt: "2026-10-12T07:10:00.000Z",
       months: [{ month: "2026-09", end: "2026-09-29" }],
+      broker: [{ id: "pp:b", day: "2026-10-09", broker: "lightyear", out: true, amount: 123456, currency: "HUF" }],
       categories: ["Teszt-Lakás", "Teszt-Fizetés"],
       accounts: ["Teszt-Bank"],
       items: [
@@ -291,6 +292,9 @@ test.describe("cash flow page (1Money)", () => {
     const main = page.locator("main");
     await main.getByRole("button", { name: /Teszt-Lakás/ }).click();
     await expect(page.getByTestId("cf-item").filter({ hasText: "Teszt-Bank" })).toHaveCount(1);
+    // The bank row to the broker has no statement yet: a to-do.
+    await show(page, "/alerts");
+    await expect(page.locator("main")).toContainText("Lightyear-kivonat feltöltése");
     expect(errors).toEqual([]);
   });
 

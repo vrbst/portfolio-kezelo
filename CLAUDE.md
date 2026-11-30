@@ -69,12 +69,15 @@
 - Chrome a nyilvános oldalról (GitHub Pages) a loopbackre először engedélyt kérhet („helyi hálózat elérése”): egyszer engedélyezni kell.
 
 ## Pénzáramlás a PocketPilotból
-- A `pocketpilot-cashflow` job (`scripts/notify/cashflow/`, naponta 09:10 és 13:10) fizetésnapon (a hónap utolsó munkanapja, `huCalendar`) a lezárt hónapot
-  a szinkron-repó `cashflow/pocketpilot.json` fájljába írja. 09:10-kor fizetés nélkül vár, 13:10-kor mindenképp átveszi; kihagyott napot pótol,
-  egy héttel később csendben javít (késve könyvelt kártyás tételek). Más napon a PocketPilotot sem kérdezi. Kézi futtatás bármelyik napon átveszi.
-- Az adat a PocketPilot csak olvasó `cli.ts cashflow-export` parancsából jön (`POCKETPILOT_ROOT`, ennek hiányában `..\pocketpilot`): 1. profil, lezárt
+- A `pocketpilot-cashflow` job (`scripts/notify/cashflow/`, 09:15, 13:15, 17:15, 21:15, a banki frissítések után) a fizetésnapi hónapokat (a folyó hónapot
+  részlegesen) a szinkron-repó `cashflow/pocketpilot.json` fájljába írja, ha változott. Telegram-üzenet csak akkor megy, amikor először lát lezárt hónapot;
+  2 napnál régebbi banki adatnál a futás hibás. A naptárat (fizetésnap) a PocketPilot dönti el.
+- Az adat a PocketPilot csak olvasó `cli.ts cashflow-export` parancsából jön (`POCKETPILOT_ROOT`, ennek hiányában `..\pocketpilot`): 1. profil,
   **fizetésnapi** hónapok, tételenként nap, kategória, összeg, számla. Partner és közlemény soha. `POCKETPILOT_EXCLUDE` (alap: `szep-huf`) a kimaradó számlák,
   `POCKETPILOT_FROM` (`YYYY-MM`) az első átvett hónap; a korábbiak az appban változatlanok (1Money-import). Mindhárom a `.notify/.env`-ben.
+- **Kivonat-teendő** (`src/lib/brokerFlows.ts`): a PocketPilot jelöli a Lightyear / Államkincstár banki tételeit (a partner nevét nem adja át, csak a brókert).
+  Amíg egy feltöltött tranzakció nem fedi le (azonos bróker, pénznem, irány, összeg — kártyás befizetés díjjal együtt —, legfeljebb 5 nap), az appban és a
+  botban teendő; a kivonat importjától magától teljesül. A tételek eszközönként a `pf-broker-flows` kulcsban vannak, nem szinkronizált pref.
 - A tételek tudatosan a privát szinkron-repóba is bekerülnek (a tulajdonos döntése, 2026-11-28; a PocketPilot „csak PC és telefon” szabályának kivétele).
 - Az app (`useRemoteCashflow`) és a bot (`data.ts`) ugyanazzal a tiszta függvénnyel veszi be (`src/lib/cashflowRemote.ts` `planRemoteCashflow`):
   az újabb 1Money-import hónapja megmarad, a régi kihúzások az azonos hónapú, irányú, kategóriájú és összegű tételre kerülnek át.

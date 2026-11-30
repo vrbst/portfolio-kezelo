@@ -3,8 +3,8 @@ import { usePortfolio, useAlertsReadiness } from "./store";
 import { REMOTE_CASHFLOW_PATH, parseRemoteCashflow } from "./cashflowRemote";
 import { importRemoteCashflow } from "./cashflowItems";
 
-/** The file changes about twice a month: looked at again this often at most. */
-const REFRESH_MS = 60 * 60_000;
+/** The file changes after each bank refresh: looked at again this often at most. */
+const REFRESH_MS = 10 * 60_000;
 
 /**
  * Takes in PocketPilot's cash flow from the sync repo — only once this device
@@ -33,6 +33,10 @@ export function useRemoteCashflow() {
       if (document.visibilityState === "visible") void take();
     };
     document.addEventListener("visibilitychange", onShow);
-    return () => document.removeEventListener("visibilitychange", onShow);
+    const timer = setInterval(onShow, REFRESH_MS);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onShow);
+    };
   }, [target, ready]);
 }

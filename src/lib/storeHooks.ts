@@ -19,11 +19,13 @@ import {
   computeAlerts,
   bondImportAlerts,
   cashflowImportAlerts,
+  statementAlerts,
   reminderAlerts,
   type Alert,
   type Reminder,
 } from "./alerts";
 import { PREFS_EVENT } from "./prefs";
+import { BROKER_FLOWS_EVENT, loadBrokerFlows, unmatchedBrokerFlows, type BrokerFlow } from "./brokerFlows";
 import {
   computeSavingsProgress,
   loadSavingsGoals,
@@ -293,6 +295,7 @@ const cachedAlerts = sharedMemo(
     refills: RefillProgress[],
     budgetHuf: number,
     sales: PlannedSale[],
+    brokerFlows: BrokerFlow[],
   ) => [
     ...computeAlerts(summary, config, undefined, transactions, reservedSoon, reserved, emergency),
     ...missingVenueAlerts(
@@ -320,6 +323,7 @@ const cachedAlerts = sharedMemo(
       reserveConflicts(savingsGoals, transactions, new Map(instruments.map((i) => [i.key, i])), fx),
     ),
     ...(cashflow.remind ? cashflowImportAlerts(cashflowMonths, day) : []),
+    ...statementAlerts(unmatchedBrokerFlows(brokerFlows, accounts, transactions)),
     ...refillAlerts(refills, budgetHuf),
   ],
 );
@@ -483,6 +487,7 @@ export function useActiveAlerts(): Alert[] {
   const refills = useRefillProgress();
   // Planned sales change the goals' coupons: an input of the memo below.
   const sales = usePlannedSales();
+  const brokerFlows = useBrokerFlows();
   if (readiness === "syncing") return NO_ALERTS;
   return cachedAlerts(
     summary,
@@ -510,6 +515,7 @@ export function useActiveAlerts(): Alert[] {
     // The budget the Célok page shows (keyed on the prefs: the override too).
     breakdown.budgetHuf,
     sales,
+    brokerFlows,
   );
 }
 
@@ -960,6 +966,24 @@ export function usePlanOrder(): PlanOrder {
 /** Monthly income / spending sums imported from 1Money. */
 export function useCashflow(): CashflowMonth[] {
   return usePref(loadCashflow);
+}
+
+/** The bank's broker rows (PocketPilot), for the "upload the statement" to-dos. */
+export function useBrokerFlows(): BrokerFlow[] {
+  const [flows, setFlows] = useState(loadBrokerFlows);
+  useEffect(() => {
+    // The same array while nothing changed: the alerts' memo is keyed on it.
+    const on = () =>
+      setFlows((cur) => {
+        const next = loadBrokerFlows();
+        return JSON.stringify(next) === JSON.stringify(cur) ? cur : next;
+      });
+    window.addEventListener(BROKER_FLOWS_EVENT, on);
+    // Saved between the first render and now.
+    on();
+    return () => window.removeEventListener(BROKER_FLOWS_EVENT, on);
+  }, []);
+  return flows;
 }
 
 /** The single items the user took out of the figures. */
