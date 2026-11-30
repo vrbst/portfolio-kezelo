@@ -278,6 +278,7 @@ test.describe("cash flow page (1Money)", () => {
       accounts: ["Teszt-Bank"],
       items: [
         ["pp:1", "2026-09-03", 0, 0, 0, 0, 111111],
+        ["pending-3", "2026-09-04", 0, 0, 0, 0, 222222, 1],
         ["pp:2", "2026-08-31", 0, 1, 1, 0, 777000],
       ],
     };
@@ -291,7 +292,8 @@ test.describe("cash flow page (1Money)", () => {
     await expect(page.getByTestId("cf-source")).toContainText("PocketPilot");
     const main = page.locator("main");
     await main.getByRole("button", { name: /Teszt-Lakás/ }).click();
-    await expect(page.getByTestId("cf-item").filter({ hasText: "Teszt-Bank" })).toHaveCount(1);
+    await expect(page.getByTestId("cf-item").filter({ hasText: "Teszt-Bank" })).toHaveCount(2);
+    await expect(page.getByTestId("cf-item").filter({ hasText: "függő" }).getByRole("checkbox")).toBeDisabled();
     // The bank row to the broker has no statement yet: a to-do.
     await show(page, "/alerts");
     await expect(page.locator("main")).toContainText("Lightyear-kivonat feltöltése");

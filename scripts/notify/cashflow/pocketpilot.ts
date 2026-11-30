@@ -30,6 +30,8 @@ export interface PocketPilotExport {
     amountMinor: string;
     currency: string;
     account: string;
+    /** Not booked by the bank yet. */
+    pending?: boolean;
   }[];
 }
 
@@ -107,6 +109,7 @@ export function toRemoteFile(e: PocketPilotExport, rates: Rates): RemoteCashflow
         category: i.category,
         huf: Math.round(huf * 100) / 100,
         account: i.account,
+        ...(i.pending ? { pending: true } : {}),
       };
     }),
     e.broker.map(({ amountMinor, id, ...b }) => ({ ...b, id: `pp:${id}`, amount: Number(amountMinor) / 100 })),

@@ -19,8 +19,9 @@ export const REMOTE_CASHFLOW_PATH = "cashflow/pocketpilot.json";
 /** 2: months may be partial (`through`), and the broker rows; 1 is still read. */
 const VERSION = 2;
 
-/** [id, day, month index, 1 = income, category index, account index, forints] */
-type Row = [string, string, number, 0 | 1, number, number, number];
+/** [id, day, month index, 1 = income, category index, account index, forints, 1 = pending] */
+type Fields = [string, string, number, 0 | 1, number, number, number];
+type Row = [...Fields, 1?];
 
 /** `through`: the day the data reaches; unset = the whole month. */
 export interface RemoteMonth {
@@ -69,7 +70,8 @@ export function buildRemoteCashflow(
     items: items.map((i): Row => {
       const at = monthAt.get(i.month);
       if (at === undefined) throw new Error(`Tétel ismeretlen hónapban: ${i.month}`);
-      return [i.id, i.day, at, i.kind === "income" ? 1 : 0, index(categories, i.category), index(accounts, i.account), i.huf];
+      const row: Fields = [i.id, i.day, at, i.kind === "income" ? 1 : 0, index(categories, i.category), index(accounts, i.account), i.huf];
+      return i.pending ? [...row, 1] : row;
     }),
     broker,
   };
@@ -97,7 +99,7 @@ export function parseRemoteCashflow(text: string): RemoteCashflow {
     throw bad();
   const items = rows.map((r): CashflowItem => {
     if (!Array.isArray(r)) throw bad();
-    const [id, day, m, income, c, a, huf] = r;
+    const [id, day, m, income, c, a, huf, pending] = r;
     const month = months[m]?.month;
     const category = categories[c];
     const account = accounts[a];
@@ -110,7 +112,17 @@ export function parseRemoteCashflow(text: string): RemoteCashflow {
       !Number.isFinite(huf)
     )
       throw bad();
-    return { id, month, day, kind: income === 1 ? "income" : "expense", category, huf, account, note: "" };
+    return {
+      id,
+      month,
+      day,
+      kind: income === 1 ? "income" : "expense",
+      category,
+      huf,
+      account,
+      note: "",
+      ...(pending === 1 ? { pending: true } : {}),
+    };
   });
   const byMonth = new Map(months.map((m) => [m.month, m]));
   return {

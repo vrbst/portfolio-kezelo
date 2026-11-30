@@ -59,6 +59,12 @@ describe("PocketPilot cash flow file", () => {
     expect(r.months.every(isComplete)).toBe(true);
   });
 
+  it("keeps the pending mark and counts the pending item in its month", () => {
+    const r = parseRemoteCashflow(file([item("a", { pending: true }), item("b")]));
+    expect(r.items.map((i) => i.pending)).toEqual([true, undefined]);
+    expect(r.months[0].expense).toBe(2000);
+  });
+
   it("refuses a damaged or newer file", () => {
     const good = JSON.parse(file([item("a")]));
     expect(() => parseRemoteCashflow(JSON.stringify({ ...good, version: 3 }))).toThrow();

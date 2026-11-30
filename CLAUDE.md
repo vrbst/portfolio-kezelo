@@ -73,7 +73,8 @@
   részlegesen) a szinkron-repó `cashflow/pocketpilot.json` fájljába írja, ha változott. Telegram-üzenet csak akkor megy, amikor először lát lezárt hónapot;
   2 napnál régebbi banki adatnál a futás hibás. A naptárat (fizetésnap) a PocketPilot dönti el.
 - Az adat a PocketPilot csak olvasó `cli.ts cashflow-export` parancsából jön (`POCKETPILOT_ROOT`, ennek hiányában `..\pocketpilot`): 1. profil,
-  **fizetésnapi** hónapok, tételenként nap, kategória, összeg, számla. Partner és közlemény soha. `POCKETPILOT_EXCLUDE` (alap: `szep-huf`) a kimaradó számlák,
+  **fizetésnapi** hónapok, tételenként nap, kategória, összeg, számla; a függő banki tételek is, megjelölve (nem húzhatók ki,
+  kivonat-teendő csak könyvelt tételből lesz, mert a függő azonosítója könyveléskor megváltozik). Partner és közlemény soha. `POCKETPILOT_EXCLUDE` (alap: `szep-huf`) a kimaradó számlák,
   `POCKETPILOT_FROM` (`YYYY-MM`) az első átvett hónap; a korábbiak az appban változatlanok (1Money-import). Mindhárom a `.notify/.env`-ben.
 - **Kivonat-teendő** (`src/lib/brokerFlows.ts`): a PocketPilot jelöli a Lightyear / Államkincstár banki tételeit (a partner nevét nem adja át, csak a brókert).
   Amíg egy feltöltött tranzakció nem fedi le (azonos bróker, pénznem, irány, összeg — kártyás befizetés díjjal együtt —, legfeljebb 5 nap), az appban és a
