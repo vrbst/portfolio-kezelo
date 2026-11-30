@@ -1,20 +1,25 @@
 // PocketPilot's cash flow export (its `cli.ts cashflow-export`, a read-only
-// run on its database: booked income and spending of the closed payday months,
-// no partner or memo) → the file the app reads (src/lib/cashflowRemote.ts).
+// run on its database: booked income and spending of the payday months and the
+// rows to or from a broker, no partner or memo) → the file the app reads
+// (src/lib/cashflowRemote.ts).
 
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import type { Broker } from "../../../src/lib/brokerFlows";
 import { buildRemoteCashflow, type RemoteCashflowFile } from "../../../src/lib/cashflowRemote";
 
 export interface PocketPilotExport {
-  version: 1;
+  version: 2;
   generatedAt: string;
   today: string;
+  /** The day the bank data reaches. */
+  through: string;
   /** The last month that should be closed today, and whether the bank data already reaches past it. */
   lastMonth: string;
   covered: boolean;
-  salaryArrived: boolean;
-  months: { month: string; start: string; end: string }[];
+  months: { month: string; start: string; end: string; through: string }[];
+  /** Booked rows to or from a broker (whose name PocketPilot saw; it is not passed on). */
+  broker: { id: string; day: string; broker: Broker; out: boolean; amountMinor: string; currency: string }[];
   items: {
     id: string;
     day: string;
@@ -25,6 +30,8 @@ export interface PocketPilotExport {
     amountMinor: string;
     currency: string;
     account: string;
+    /** Not booked by the bank yet. */
+    pending?: boolean;
   }[];
 }
 
@@ -38,7 +45,10 @@ export interface PocketPilotOptions {
 export function validateExport(raw: unknown): PocketPilotExport {
   const e = raw as PocketPilotExport | null;
   if (
-    e?.version !== 1 ||
+    e?.version !== 2 ||
+    typeof e.through !== "string" ||
+    !Array.isArray(e.broker) ||
+    !e.broker.every((b) => /^\d+$/.test(b?.amountMinor)) ||
     typeof e.generatedAt !== "string" ||
     typeof e.lastMonth !== "string" ||
     typeof e.covered !== "boolean" ||
@@ -99,7 +109,9 @@ export function toRemoteFile(e: PocketPilotExport, rates: Rates): RemoteCashflow
         category: i.category,
         huf: Math.round(huf * 100) / 100,
         account: i.account,
+        ...(i.pending ? { pending: true } : {}),
       };
     }),
+    e.broker.map(({ amountMinor, id, ...b }) => ({ ...b, id: `pp:${id}`, amount: Number(amountMinor) / 100 })),
   );
 }

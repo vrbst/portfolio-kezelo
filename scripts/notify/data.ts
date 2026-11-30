@@ -33,6 +33,7 @@ import {
   computeAlerts,
   bondImportAlerts,
   cashflowImportAlerts,
+  statementAlerts,
   reminderAlerts,
   DEFAULT_ALERT_CONFIG,
   type Alert,
@@ -68,6 +69,7 @@ import {
   saveCashflow,
   saveCashflowSkips,
 } from "../../src/lib/cashflow";
+import { loadBrokerFlows, saveBrokerFlows, unmatchedBrokerFlows } from "../../src/lib/brokerFlows";
 import { REMOTE_CASHFLOW_PATH, parseRemoteCashflow, planRemoteCashflow } from "../../src/lib/cashflowRemote";
 import {
   accountContext,
@@ -213,7 +215,9 @@ async function applyPocketPilotCashflow(env: NotifyEnv): Promise<void> {
       null,
     );
     if (!text) return;
-    const plan = planRemoteCashflow(parseRemoteCashflow(text), loadCashflow(), loadCashflowSkips());
+    const remote = parseRemoteCashflow(text);
+    saveBrokerFlows(remote.brokerFlows);
+    const plan = planRemoteCashflow(remote, loadCashflow(), loadCashflowSkips());
     saveCashflowSkips(plan.skips);
     saveCashflow(plan.months);
   } catch (e) {
@@ -515,6 +519,7 @@ export function buildContext(input: ContextInput): Context {
     ),
     ...bondImportAlerts(bondImportReminders(summary, transactions, at)),
     ...(loadCashflowSettings().remind ? cashflowImportAlerts(loadCashflow(), day) : []),
+    ...statementAlerts(unmatchedBrokerFlows(loadBrokerFlows(), accounts, transactions)),
     ...incomeAlerts(income),
     ...reserveConflictAlerts(reserveConflicts(savingsGoals, transactions, instMap, fx)),
     ...refillAlerts(refills, budgetHuf, at),

@@ -51,10 +51,15 @@ export default function CashflowItemList({
                       type="checkbox"
                       checked={!isOut}
                       onChange={() => onToggle(it)}
+                      disabled={it.pending}
+                      title={it.pending ? "Függő tétel: a könyvelése után húzható ki." : undefined}
                       aria-label={`${name}: ${it.day} tétel beleszámít (${it.note || "megjegyzés nélkül"})`}
                     />
                   </td>
-                  <td className="whitespace-nowrap px-2 py-1.5 tabular-nums">{formatDate(it.day)}</td>
+                  <td className="whitespace-nowrap px-2 py-1.5 tabular-nums">
+                    {formatDate(it.day)}
+                    {it.pending && <span className="ml-1.5 text-xs text-[var(--color-muted)]">függő</span>}
+                  </td>
                   <td className="amt whitespace-nowrap px-2 py-1.5 text-right tabular-nums">{formatMoney(it.huf)}</td>
                   <td className="priv px-2 py-1.5 text-[var(--color-muted)]">{it.account}</td>
                   {notes && <td className="priv px-2 py-1.5">{it.note}</td>}

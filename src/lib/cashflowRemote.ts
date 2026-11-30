@@ -1,7 +1,9 @@
 // The cash flow PocketPilot hands over: cashflow/pocketpilot.json of the sync
-// repo, written on the owner's PC on payday (scripts/notify/cashflow/). Closed
-// payday months with their items (day, category, forints, account — no partner,
-// no note). Pure functions: the app, the bot and the writing job share them.
+// repo, written on the owner's PC after the bank refreshes
+// (scripts/notify/cashflow/). Payday months with their items (day, category,
+// forints, account — no partner, no note), the running month partial, and the
+// rows to or from a broker. Pure functions: the app, the bot and the writing
+// job share them.
 
 import {
   mergeCashflow,
@@ -11,33 +13,46 @@ import {
   type CashflowMonth,
   type CashflowSkip,
 } from "./cashflow";
+import { isBrokerFlow, type BrokerFlow } from "./brokerFlows";
 
 export const REMOTE_CASHFLOW_PATH = "cashflow/pocketpilot.json";
-const VERSION = 1;
+/** 2: months may be partial (`through`), and the broker rows; 1 is still read. */
+const VERSION = 2;
 
-/** [id, day, month index, 1 = income, category index, account index, forints] */
-type Row = [string, string, number, 0 | 1, number, number, number];
+/** [id, day, month index, 1 = income, category index, account index, forints, 1 = pending] */
+type Fields = [string, string, number, 0 | 1, number, number, number];
+type Row = [...Fields, 1?];
+
+/** `through`: the day the data reaches; unset = the whole month. */
+export interface RemoteMonth {
+  month: string;
+  end: string;
+  through?: string;
+}
 
 export interface RemoteCashflowFile {
-  version: typeof VERSION;
+  version: 1 | typeof VERSION;
   /** ISO instant of the export: the months' importedAt. */
   generatedAt: string;
-  months: { month: string; end: string }[];
+  months: RemoteMonth[];
   categories: string[];
   accounts: string[];
   items: Row[];
+  broker?: BrokerFlow[];
 }
 
 export interface RemoteCashflow {
   generatedAt: string;
   months: CashflowMonth[];
   items: CashflowItem[];
+  brokerFlows: BrokerFlow[];
 }
 
 export function buildRemoteCashflow(
   generatedAt: string,
-  months: { month: string; end: string }[],
+  months: RemoteMonth[],
   items: Omit<CashflowItem, "note">[],
+  broker: BrokerFlow[] = [],
 ): RemoteCashflowFile {
   const categories: string[] = [];
   const accounts: string[] = [];
@@ -49,14 +64,16 @@ export function buildRemoteCashflow(
   return {
     version: VERSION,
     generatedAt,
-    months: months.map(({ month, end }) => ({ month, end })),
+    months: months.map(({ month, end, through }) => ({ month, end, ...(through && through < end ? { through } : {}) })),
     categories,
     accounts,
     items: items.map((i): Row => {
       const at = monthAt.get(i.month);
       if (at === undefined) throw new Error(`Tétel ismeretlen hónapban: ${i.month}`);
-      return [i.id, i.day, at, i.kind === "income" ? 1 : 0, index(categories, i.category), index(accounts, i.account), i.huf];
+      const row: Fields = [i.id, i.day, at, i.kind === "income" ? 1 : 0, index(categories, i.category), index(accounts, i.account), i.huf];
+      return i.pending ? [...row, 1] : row;
     }),
+    broker,
   };
 }
 
@@ -67,20 +84,22 @@ const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 export function parseRemoteCashflow(text: string): RemoteCashflow {
   const bad = () => new Error("A PocketPilot pénzáramlás-fájlja hibás vagy újabb verziójú.");
   const f = JSON.parse(text) as Partial<RemoteCashflowFile> | null;
-  const { generatedAt, months, categories, accounts, items: rows } = f ?? {};
+  const { generatedAt, months, categories, accounts, items: rows, broker = [] } = f ?? {};
   if (
-    f?.version !== VERSION ||
+    (f?.version !== 1 && f?.version !== VERSION) ||
     typeof generatedAt !== "string" ||
     !Array.isArray(months) ||
     !Array.isArray(categories) ||
     !Array.isArray(accounts) ||
     !Array.isArray(rows) ||
-    !months.every((m) => MONTH.test(m?.month) && DAY.test(m?.end))
+    !months.every((m) => MONTH.test(m?.month) && DAY.test(m?.end) && (m.through === undefined || DAY.test(m.through))) ||
+    !Array.isArray(broker) ||
+    !broker.every(isBrokerFlow)
   )
     throw bad();
   const items = rows.map((r): CashflowItem => {
     if (!Array.isArray(r)) throw bad();
-    const [id, day, m, income, c, a, huf] = r;
+    const [id, day, m, income, c, a, huf, pending] = r;
     const month = months[m]?.month;
     const category = categories[c];
     const account = accounts[a];
@@ -93,15 +112,26 @@ export function parseRemoteCashflow(text: string): RemoteCashflow {
       !Number.isFinite(huf)
     )
       throw bad();
-    return { id, month, day, kind: income === 1 ? "income" : "expense", category, huf, account, note: "" };
+    return {
+      id,
+      month,
+      day,
+      kind: income === 1 ? "income" : "expense",
+      category,
+      huf,
+      account,
+      note: "",
+      ...(pending === 1 ? { pending: true } : {}),
+    };
   });
-  const ends = new Map(months.map((m) => [m.month, m.end]));
+  const byMonth = new Map(months.map((m) => [m.month, m]));
   return {
     generatedAt,
     items,
+    brokerFlows: broker,
     months: monthSums(items).map((m): CashflowMonth => {
-      const end = ends.get(m.month)!;
-      return { ...m, through: end, end, importedAt: generatedAt, source: "pocketpilot" };
+      const { end, through = end } = byMonth.get(m.month)!;
+      return { ...m, through, end, importedAt: generatedAt, source: "pocketpilot" };
     }),
   };
 }

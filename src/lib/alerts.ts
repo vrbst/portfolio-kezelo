@@ -10,6 +10,7 @@ import type { Transaction } from "./model";
 import { upcomingEvents } from "./events";
 import { formatMoney, formatDate } from "./format";
 import { isComplete, monthEnd, prevMonth, type CashflowMonth } from "./cashflow";
+import type { BrokerFlow } from "./brokerFlows";
 
 export type AlertSeverity = "high" | "medium" | "info";
 
@@ -286,6 +287,25 @@ export function bondImportAlerts(reminders: BondImportReminder[]): Alert[] {
           to: "/import",
           actionLabel: "Importálás",
         };
+  });
+}
+
+/**
+ * "Upload the statement": the bank saw money going to or coming from a broker,
+ * and no imported transaction covers it (brokerFlows.ts). One per bank row; it
+ * fulfils itself with the import.
+ */
+export function statementAlerts(unmatched: BrokerFlow[]): Alert[] {
+  return unmatched.map((f) => {
+    const name = f.broker === "lightyear" ? "Lightyear" : "Államkincstár";
+    return {
+      id: `statement:${f.id}`,
+      severity: "medium" as AlertSeverity,
+      title: `${name}-kivonat feltöltése – ${formatDate(f.day)}`,
+      detail: `A bankban ${formatMoney(f.amount, f.currency)} ${f.out ? "ment ide" : "érkezett innen"}: ${name}. Ez még nincs benne egyik feltöltött kivonatban sem; töltsd fel a frisset.`,
+      to: "/import",
+      actionLabel: "Importálás",
+    };
   });
 }
 

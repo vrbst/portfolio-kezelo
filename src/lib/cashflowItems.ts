@@ -14,6 +14,7 @@ import {
   type CashflowItem,
 } from "./cashflow";
 import { planRemoteCashflow, type RemoteCashflow } from "./cashflowRemote";
+import { saveBrokerFlows } from "./brokerFlows";
 import type { CashflowImport } from "./parsers/types";
 
 export async function loadCashflowItems(): Promise<CashflowItem[]> {
@@ -62,6 +63,7 @@ export async function importRemoteCashflow(remote: RemoteCashflow): Promise<bool
   const last = loadRemoteCashflowState();
   if (last?.generatedAt === remote.generatedAt && (await db.cashflowItems.count()) > 0) return false;
   const plan = planRemoteCashflow(remote, loadCashflow(), loadCashflowSkips());
+  saveBrokerFlows(remote.brokerFlows);
   // Items first (see importCashflow); the state before the prefs, so a view reloading on them reads it.
   await replaceCashflowItems(plan.items, plan.covered);
   try {

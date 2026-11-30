@@ -42,6 +42,8 @@ export interface CashflowItem {
   huf: number;
   account: string;
   note: string;
+  /** Not booked by the bank yet (PocketPilot): its id changes when it is, so it can't be taken out. */
+  pending?: boolean;
 }
 
 /**
