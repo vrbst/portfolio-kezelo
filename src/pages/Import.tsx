@@ -20,6 +20,7 @@ export default function Import() {
   const navigate = useNavigate();
   const importParsed = usePortfolio((s) => s.importParsed);
   const transactions = usePortfolio((s) => s.transactions);
+  const accounts = usePortfolio((s) => s.accounts);
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const [parsing, setParsing] = useState(false);
@@ -95,7 +96,10 @@ export default function Import() {
     setDone(null);
     setParseError(null);
     try {
-      const parsed = await parseFiles(Array.from(fileList));
+      const knownRefs = accounts
+        .filter((a) => a.provider === "lightyear" && a.externalRef)
+        .map((a) => a.externalRef!);
+      const parsed = await parseFiles(Array.from(fileList), knownRefs);
       setPreview(parsed);
     } catch (e) {
       // parseFiles guards per-file, so this is unexpected — but it must show

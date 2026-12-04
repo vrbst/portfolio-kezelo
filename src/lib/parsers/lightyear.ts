@@ -19,9 +19,17 @@ const TYPE_MAP: Record<string, TxType> = {
 };
 
 /** Pull the account ref out of the file name (LY-TESZT26). */
-function refFromName(fileName: string): string | undefined {
+function refFromName(fileName: string, known: string[] = []): string | undefined {
   const m = fileName.match(/LY-([A-Z0-9]+)/i);
-  return m ? `LY-${m[1].toUpperCase()}` : undefined;
+  if (!m) return undefined;
+  const ref = `LY-${m[1].toUpperCase()}`;
+  // A rename can glue a date straight onto the reference (LY-8WRK5A82026-12-03):
+  // the greedy match then swallows it. An account we already hold settles it.
+  const held = known.map((k) => k.toUpperCase());
+  if (held.includes(ref)) return ref;
+  const prefix = held.filter((k) => ref.startsWith(k));
+  if (prefix.length > 0) return prefix.reduce((a, b) => (b.length > a.length ? b : a));
+  return ref;
 }
 
 function classifyInstrument(
@@ -46,7 +54,17 @@ function classifyInstrument(
   };
 }
 
-export function parseLightyear(fileName: string, text: string): ParsedImport {
+/**
+ * `knownRefs`: the references of the Lightyear accounts already held. The CSV
+ * has no account column — the file name is the only thing that says which
+ * account it is — so a reference that matches none of them (or is missing)
+ * would silently open a new account: warn about it.
+ */
+export function parseLightyear(
+  fileName: string,
+  text: string,
+  knownRefs: string[] = [],
+): ParsedImport {
   const out = emptyParsed(fileName);
   const rows = parseCsvObjects(text);
   if (rows.length === 0) {
@@ -54,7 +72,17 @@ export function parseLightyear(fileName: string, text: string): ParsedImport {
     return out;
   }
 
-  const externalRef = refFromName(fileName);
+  const externalRef = refFromName(fileName, knownRefs);
+  if (knownRefs.length > 0) {
+    if (!externalRef)
+      out.warnings.push(
+        `${fileName}: nincs számlaazonosító (LY-…) a fájlnévben — új számla jönne létre. Nevezd át a fájlt az eredeti néven, és importáld újra.`,
+      );
+    else if (!knownRefs.some((k) => k.toUpperCase() === externalRef))
+      out.warnings.push(
+        `${fileName}: új számla (${externalRef}) jönne létre — ha ez egy meglévő számla kivonata, ellenőrizd a fájlnevet.`,
+      );
+  }
   const hasSecurities = rows.some((r) =>
     /^(buy|sell)$/i.test((r["Type"] || "").trim()),
   );

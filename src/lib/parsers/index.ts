@@ -9,7 +9,7 @@ import { sameTx } from "./match";
 export type { ParsedImport } from "./types";
 
 /** Detect the statement type and parse a single dropped file. */
-export async function parseFile(file: File): Promise<ParsedImport> {
+export async function parseFile(file: File, knownLightyearRefs: string[] = []): Promise<ParsedImport> {
   const name = file.name;
   const lower = name.toLowerCase();
 
@@ -24,7 +24,7 @@ export async function parseFile(file: File): Promise<ParsedImport> {
     if (isOneMoneyCsv(text)) return parseOneMoney(name, text);
     // Lightyear statements carry these headers.
     if (/Ticker|ISIN|Net Amt\./i.test(text) || /LY-/i.test(name)) {
-      return parseLightyear(name, text);
+      return parseLightyear(name, text, knownLightyearRefs);
     }
     const out = emptyParsed(name);
     out.warnings.push(
@@ -39,13 +39,13 @@ export async function parseFile(file: File): Promise<ParsedImport> {
 }
 
 /** Parse many files and merge into one result. */
-export async function parseFiles(files: File[]): Promise<ParsedImport> {
+export async function parseFiles(files: File[], knownLightyearRefs: string[] = []): Promise<ParsedImport> {
   // One corrupt file must not abort the whole batch — it becomes a warning,
   // the healthy files still import.
   const results = await Promise.all(
     files.map(async (file) => {
       try {
-        return await parseFile(file);
+        return await parseFile(file, knownLightyearRefs);
       } catch (e) {
         const out = emptyParsed(file.name);
         out.warnings.push(
