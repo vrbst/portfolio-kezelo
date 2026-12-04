@@ -108,6 +108,21 @@ describe("parseLightyear", () => {
     expect(new Set(out.transactions.map((t) => t.id)).size).toBe(out.transactions.length);
   });
 
+  it("a date glued to the reference (LY-TESZT262026-12-03) still lands on the known account", () => {
+    const glued = parseLightyear("LY-TESZT262026-12-03.csv", csv, ["LY-TESZT26", "LY-OTHER01"]);
+    expect(glued.accounts[0]).toMatchObject({ id: "ly-teszt26", externalRef: "LY-TESZT26" });
+    expect(glued.transactions.map((t) => t.id)).toEqual(out.transactions.map((t) => t.id));
+    expect(glued.warnings.join("\n")).not.toMatch(/új számla/);
+  });
+
+  it("an unknown or missing reference warns that a new account would be opened", () => {
+    const unknown = parseLightyear("LY-NEWACC1.csv", csv, ["LY-TESZT26"]);
+    expect(unknown.warnings.join("\n")).toMatch(/új számla.*LY-NEWACC1/);
+    const none = parseLightyear("01_2026-11-30_hu.csv", csv, ["LY-TESZT26"]);
+    expect(none.accounts[0].externalRef).toBeUndefined();
+    expect(none.warnings.join("\n")).toMatch(/nincs számlaazonosító/);
+  });
+
   it("the funding hub (sends more internal transfers than it gets) is a cash account", () => {
     const hub = parseLightyear(
       "AccountStatement_LY-HUB.csv",
