@@ -80,6 +80,22 @@
       "expectSuccessWithin": "2d"
     },
     {
+      "id": "lightyear-sync",
+      "description": "Lightyear-adatok a connectorból (hub-app: portfolio-lightyear, csak olvasó eszközök): egyenleg, pozíciók és tevékenységek a szinkron-repó broker/lightyear.json fájljába, ha változtak; üzenetet nem küld",
+      "at": [
+        "08:00",
+        "11:00",
+        "14:00",
+        "17:00",
+        "20:00",
+        "23:00"
+      ],
+      "catchUp": "run",
+      "catchUpWindow": "2h",
+      "timeout": "20m",
+      "expectSuccessWithin": "1d"
+    },
+    {
       "id": "fundamentals",
       "description": "Papír-adatok (P/E, szektorok, top tételek) a tartott papírokra a Yahoo-ról; 3 nap folyamatos hiba után szól",
       "at": "06:40",

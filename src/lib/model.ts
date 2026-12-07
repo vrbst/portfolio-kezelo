@@ -34,6 +34,14 @@ export interface Account {
    * older deletion tombstone, so the re-import survives the sync merge.
    */
   restoredAt?: string;
+  /**
+   * Lightyear accounts switched from the statement CSV to the connector's data
+   * (broker/lightyear.json, src/lib/lightyearMap.ts): the connector's account id,
+   * and the instant (ISO) of the newest activity the CSV already had. The feed
+   * adds the activities after it; the CSV rows stay as they are.
+   */
+  lightyearId?: string;
+  lightyearFrom?: string;
 }
 
 export type InstrumentType =

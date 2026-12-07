@@ -42,6 +42,8 @@ export interface NotifyEnv {
   /** The local my-claude-hub that runs every AI call (docs/API.md) and this app's key. */
   hubUrl: string;
   hubKey: string;
+  /** The Lightyear sync's own hub-app ("portfolio-lightyear": the connector's read tools only) and the first day a full run asks. */
+  lightyear: { hubKey: string; since: string };
   /** The app's address, linked from the Telegram digest. */
   appUrl: string;
   /** PocketPilot's cash flow export (cashflow/): its folder, the accounts left out and the first month taken over. */
@@ -113,6 +115,10 @@ export function loadEnv(): NotifyEnv {
     outlookModel: e.OUTLOOK_MODEL || "opus",
     hubUrl: e.MY_CLAUDE_HUB_URL || "http://127.0.0.1:7420",
     hubKey: e.MY_CLAUDE_HUB_KEY || "",
+    lightyear: {
+      hubKey: e.MY_CLAUDE_HUB_LIGHTYEAR_KEY || "",
+      since: /^\d{4}-\d{2}-\d{2}$/.test(e.LIGHTYEAR_SINCE ?? "") ? e.LIGHTYEAR_SINCE : "2026-01-01",
+    },
     appUrl: e.APP_URL || "https://vrbst.github.io/portfolio-kezelo/",
     pocketPilot: {
       root: e.POCKETPILOT_ROOT || resolve(ROOT, "..", "pocketpilot"),

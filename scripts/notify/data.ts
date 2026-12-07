@@ -99,6 +99,8 @@ import { toLocalDay } from "../../src/lib/portfolio";
 import { liveGlideVersions } from "../../src/lib/flowPath";
 import { liveTargetVersions } from "../../src/lib/targetCheck";
 import { futureBondCashflows } from "../../src/lib/bonds";
+import { REMOTE_LIGHTYEAR_PATH, parseRemoteLightyear } from "../../src/lib/lightyearRemote";
+import { planFeed } from "../../src/lib/lightyearMap";
 import { NOTIFY_DIR, githubToken, installLocalStorage, type NotifyEnv } from "./env";
 import { resolve as resolvePath } from "node:path";
 import { cachedText } from "./outlook/cachedText";
@@ -171,7 +173,7 @@ async function fetchJson<T>(
   return (await res.json()) as T;
 }
 
-async function loadSnapshot(env: NotifyEnv): Promise<PortfolioSnapshot> {
+export async function loadSnapshot(env: NotifyEnv): Promise<PortfolioSnapshot> {
   // The same check as the app: a damaged or newer-version file stops the load
   // (tolerated as a load error) instead of producing wrong numbers.
   return validateSnapshot(
@@ -222,6 +224,34 @@ async function applyPocketPilotCashflow(env: NotifyEnv): Promise<void> {
     saveCashflow(plan.months);
   } catch (e) {
     console.error("pocketpilot cash flow:", (e as Error).message);
+  }
+}
+
+/**
+ * broker/lightyear.json of the sync repo (the `lightyear-sync` job writes it):
+ * for the accounts switched on, the activities after the cutoff are added to
+ * the snapshot — the same rows (same ids) the app builds, so the bot sees them
+ * before any device has synced. Best-effort, cached for half an hour.
+ */
+export async function applyLightyearFeed(env: NotifyEnv, snapshot: PortfolioSnapshot): Promise<void> {
+  if (!snapshot.accounts.some((a) => a.lightyearId)) return;
+  const [owner, repo] = env.syncRepo.split("/");
+  try {
+    const text = await withTimeout(
+      cachedText(resolvePath(NOTIFY_DIR, "lightyear-cache.json"), Date.now(), async () =>
+        (await getRepoFile({ token: githubToken(), owner, repo, path: "" }, REMOTE_LIGHTYEAR_PATH))?.text ?? null,
+      ),
+      15_000,
+      null,
+    );
+    if (!text) return;
+    const plan = planFeed(parseRemoteLightyear(text), snapshot.accounts, snapshot.transactions.map((t) => t.id));
+    if (!plan.transactions.length) return;
+    snapshot.transactions = [...snapshot.transactions, ...plan.transactions];
+    const have = new Set(snapshot.instruments.map((i) => i.key));
+    snapshot.instruments = [...snapshot.instruments, ...plan.instruments.filter((i) => !have.has(i.key))];
+  } catch (e) {
+    console.error("lightyear feed:", (e as Error).message);
   }
 }
 
@@ -293,6 +323,7 @@ export async function loadContext(env: NotifyEnv, aiUsageFile?: string): Promise
   installLocalStorage();
   applyRemotePrefs(snapshot.prefs);
   await applyPocketPilotCashflow(env);
+  await applyLightyearFeed(env, snapshot);
 
   const tickerTypes = new Set(["etf", "stock", "fund"]);
   const targets = snapshot.instruments
