@@ -8,6 +8,25 @@ import { sameTx } from "./match";
 
 export type { ParsedImport } from "./types";
 
+/**
+ * Statement imports that are switched off (the parsers stay, see CLAUDE.md): the
+ * Lightyear data comes from the connector (lightyearFeed), the cash flow from the
+ * PocketPilot. A file of such a kind is refused with the reason, nothing is imported.
+ */
+export const DISABLED_IMPORTS = { lightyear: true, oneMoney: true } as const;
+
+export class ImportDisabledError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ImportDisabledError";
+  }
+}
+
+const LIGHTYEAR_OFF = (name: string) =>
+  `${name}: a Lightyear-kivonat importja ki van kapcsolva, az adatok automatikusan érkeznek a Lightyear-connectorból (Importálás → „Lightyear: automatikus adat").`;
+const ONEMONEY_OFF = (name: string) =>
+  `${name}: az 1Money-import ki van kapcsolva, a pénzáramlás automatikusan érkezik a PocketPilotból.`;
+
 /** Detect the statement type and parse a single dropped file. */
 export async function parseFile(file: File, knownLightyearRefs: string[] = []): Promise<ParsedImport> {
   const name = file.name;
@@ -21,9 +40,13 @@ export async function parseFile(file: File, knownLightyearRefs: string[] = []): 
   if (lower.endsWith(".csv")) {
     const text = await file.text();
     // Checked first: a note in an 1Money row may contain "ISIN" or "Ticker".
-    if (isOneMoneyCsv(text)) return parseOneMoney(name, text);
+    if (isOneMoneyCsv(text)) {
+      if (DISABLED_IMPORTS.oneMoney) throw new ImportDisabledError(ONEMONEY_OFF(name));
+      return parseOneMoney(name, text);
+    }
     // Lightyear statements carry these headers.
     if (/Ticker|ISIN|Net Amt\./i.test(text) || /LY-/i.test(name)) {
+      if (DISABLED_IMPORTS.lightyear) throw new ImportDisabledError(LIGHTYEAR_OFF(name));
       return parseLightyear(name, text, knownLightyearRefs);
     }
     const out = emptyParsed(name);
@@ -47,6 +70,8 @@ export async function parseFiles(files: File[], knownLightyearRefs: string[] = [
       try {
         return await parseFile(file, knownLightyearRefs);
       } catch (e) {
+        // A refused kind is no corrupt file: the whole batch stops, with the reason.
+        if (e instanceof ImportDisabledError) throw e;
         const out = emptyParsed(file.name);
         out.warnings.push(
           `${file.name}: nem sikerült feldolgozni (${

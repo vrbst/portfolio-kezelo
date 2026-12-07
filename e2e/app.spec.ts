@@ -400,49 +400,24 @@ test.describe("cash flow page (1Money)", () => {
     expect(await readableSecrets(page, [...CASHFLOW_CATEGORIES, ...CASHFLOW_ITEM_TEXTS]), "readable in privacy mode").toEqual([]);
   });
 
-  test("importing a CSV: the items are kept here, a skipped item that is recategorised later is dropped with a note", async ({ page }) => {
-    const head =
-      '"DÁTUM","TÍPUS","FIÓKBÓL","FIÓKBA/KATEGÓRIÁHOZ","ÖSSZEG","VALUTA","ÖSSZEG 2","VALUTA 2","CÍMKÉK","MEGJEGYZÉSEK:"';
-    const row = (d: string, t: string, cat: string, a: string, note: string) =>
-      `"${d}","${t}","Teszt-Számla","${cat}","${a}","HUF","${a}","HUF","","${note}"`;
-    const csv = (secondCategory: string) =>
-      Buffer.from(
-        [
-          head,
-          row("2026. 09. 06.", "Kiadás", secondCategory, "20000", "Masodik"),
-          row("2026. 09. 05.", "Kiadás", "Import-Étel", "10000", "Elso"),
-          row("2026. 09. 01.", "Bevétel", "Import-Fizetés", "500000", "Fizetes"),
-        ].join("\n"),
-        "utf8",
-      );
-    const file = (buffer: Buffer) => ({ name: "1Money_2026_ 10_ 24_.csv", mimeType: "text/csv", buffer });
-
+  test("importing a 1Money or Lightyear CSV is refused with the reason, nothing is imported", async ({ page }) => {
+    const oneMoney = Buffer.from(
+      [
+        '"DÁTUM","TÍPUS","FIÓKBÓL","FIÓKBA/KATEGÓRIÁHOZ","ÖSSZEG","VALUTA","ÖSSZEG 2","VALUTA 2","CÍMKÉK","MEGJEGYZÉSEK:"',
+        '"2026. 09. 01.","Bevétel","Teszt-Számla","Import-Fizetés","500000","HUF","500000","HUF","","Fizetes"',
+      ].join("\n"),
+      "utf8",
+    );
     await openSeeded(page);
     await reopen(page, "/import");
-    await page.locator('input[type="file"]').setInputFiles(file(csv("Import-Étel")));
-    await expect(page.locator("main")).toContainText("1Money: 1 hónap");
-    await page.getByRole("button", { name: /importálása/ }).click();
-    await expect(page.locator("main")).toContainText("Sikeres importálás");
+    await page.locator('input[type="file"]').setInputFiles({ name: "1Money_2026_ 10_ 24_.csv", mimeType: "text/csv", buffer: oneMoney });
+    await expect(page.locator("main")).toContainText("az 1Money-import ki van kapcsolva");
+    await expect(page.getByRole("button", { name: /importálása/ })).toHaveCount(0);
 
-    await reopen(page, "/cashflow");
-    const spending = page.getByTestId("cf-expense");
-    await spending.getByRole("button", { name: "Import-Étel (kiadás) tételei" }).click();
-    const rows = spending.getByTestId("cf-item");
-    await expect(rows).toHaveCount(2);
-    await rows.filter({ hasText: "Masodik" }).getByRole("checkbox").uncheck();
-    await expect(spending.locator("tr", { hasText: "Import-Étel" }).first()).toContainText(/\b10\D000/);
-    await expect(page.getByTestId("cf-skip")).toHaveCount(1);
-
-    // The same item, now in another category: its skip is dropped and the user is told.
-    await reopen(page, "/import");
-    await page.locator('input[type="file"]').setInputFiles(file(csv("Import-Egyéb")));
-    await expect(page.locator("main")).toContainText("1Money: 1 hónap");
-    await page.getByRole("button", { name: /importálása/ }).click();
-    await expect(page.locator("main")).toContainText("1 kihúzott tétel már nincs az exportban");
-
-    await reopen(page, "/cashflow");
-    await expect(page.getByTestId("cf-skip")).toHaveCount(0);
-    await expect(page.getByTestId("cf-expense")).toContainText("Import-Egyéb");
+    const lightyear = Buffer.from('"Date","Reference","Ticker","ISIN","Type","Net Amt."\n"01/12/2026 10:00:02","OR-AAAAAAAAAA","TETF","IE0000000001","Buy","1"', "utf8");
+    await page.locator('input[type="file"]').setInputFiles({ name: "AccountStatement-LY-TEST1-2026.csv", mimeType: "text/csv", buffer: lightyear });
+    await expect(page.locator("main")).toContainText("a Lightyear-kivonat importja ki van kapcsolva");
+    await expect(page.getByRole("button", { name: /importálása/ })).toHaveCount(0);
   });
 
   test("the emergency reserve: a target from the spending, held on the chosen account, no longer idle cash", async ({ page }) => {
