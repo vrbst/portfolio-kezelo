@@ -109,7 +109,7 @@
   a bot egyszer jelez Telegramon, januárban egyszeri emlékeztető megy az engedélyről (`tbszReminder`). A kézzel törölt számla nem épül újra. Az így létrejött számlához CSV-t ne importálj
   (a CSV-s számla más id-t kapna, a tételek duplázódnának); a fennmaradó eltérést az egyeztetés jelzi.
 - **Díj-kimutatás**: `src/lib/fees.ts` + a panel „Díjak” kártyája (évente, típusonként, a nap árfolyamán Ft-ban); a bot havi zárásában is egy sor (`lightyearFeeLines`, a `Context.lightyearFees`-ből).
-- **Napi érték összevetése**: a panel a számla app-beli értékgörbéjét (`buildValueSeries([számla])`) veti össze a Lightyear zárónapi értékeivel (`lightyearHistory.ts`, 1% tűrés, csak a közös napok); az eltérő napokat listázza, nem pótol semmit.
+- **Napi érték összevetése**: a panel a számla app-beli értékgörbéjét (`buildValueSeries([számla])`) veti össze a Lightyear zárónapi értékeivel (`lightyearHistory.ts`, 1% tűrés, csak a közös napok); vonaldiagramon (app vs. Lightyear, az eltérő napok pontozva) és listán mutatja, nem pótol semmit.
 
 ## Telegram-beszélgetés a portfólióról (szabad szöveg)
 - Minden nem-parancs üzenet (`tg-hub.app.json` `freeText: true`) kérdés az AI-nak, a my-claude-hubon át (Opus, WebSearch/WebFetch; modell: `CHAT_MODEL`).

@@ -10,7 +10,8 @@ import type { Account } from "../lib/model";
 import { formatDate, formatDateTime, formatMoney } from "../lib/format";
 import { LightyearFees } from "./LightyearFees";
 import { buildValueSeries } from "../lib/series";
-import { compareHistory } from "../lib/lightyearHistory";
+import { compareHistory, historyChartData } from "../lib/lightyearHistory";
+import { LightyearHistoryChart } from "./LightyearHistoryChart";
 
 /**
  * The Lightyear accounts as the connector reports them, next to the app's: each
@@ -71,10 +72,10 @@ function AccountRow({ file, ly, suggestion, accounts }: { file: RemoteLightyearF
   const check = appAccount && !switchedOn ? verifyAccount(file, ly, appAccount, transactions, instruments) : undefined;
 
   const lyDays = file.history?.[ly.id];
-  const curve =
-    appAccount && lyDays?.length
-      ? compareHistory(buildValueSeries([appAccount], transactions, new Map(instruments.map((i) => [i.key, i])), prices, fx, historyFile, new Date(), false), lyDays)
-      : undefined;
+  const appSeries =
+    appAccount && lyDays?.length ? buildValueSeries([appAccount], transactions, new Map(instruments.map((i) => [i.key, i])), prices, fx, historyFile, new Date(), false) : undefined;
+  const curve = appSeries && lyDays ? compareHistory(appSeries, lyDays) : undefined;
+  const chart = appSeries && lyDays ? historyChartData(appSeries, lyDays) : undefined;
 
   async function switchOn() {
     if (!appAccount || !check?.ok) return;
@@ -153,6 +154,7 @@ function AccountRow({ file, ly, suggestion, accounts }: { file: RemoteLightyearF
           <div className="text-[var(--color-muted)]">
             Napi érték a Lightyearhez képest: {curve.compared} napból {curve.off.length} tér el 1%-nál jobban.
           </div>
+          {chart && <LightyearHistoryChart points={chart} />}
           {curve.off.slice(0, 5).map((d) => (
             <div key={d.date} className="flex justify-between gap-3 text-xs">
               <span>{formatDate(d.date)}</span>

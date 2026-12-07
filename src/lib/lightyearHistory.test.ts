@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compareHistory } from "./lightyearHistory";
+import { compareHistory, historyChartData } from "./lightyearHistory";
 import type { ValuePoint } from "./series";
 
 const pt = (date: string, value: number) => ({ date, value, invested: 0 }) as ValuePoint;
@@ -20,5 +20,14 @@ describe("compareHistory", () => {
   });
   it("ignores days the account held nothing", () => {
     expect(compareHistory([pt("2026-05-01", 5)], [["2026-05-01", 0]])).toEqual({ compared: 0, off: [] });
+  });
+});
+
+describe("historyChartData", () => {
+  it("has a point for every Lightyear day, the app value where there is one, and marks the off days", () => {
+    const d = historyChartData([pt("2026-05-02", 1200)], [["2026-05-01", 1000], ["2026-05-02", 1000]]);
+    expect(d.map((x) => x.app)).toEqual([undefined, 1200]);
+    expect(d.map((x) => x.off)).toEqual([false, true]);
+    expect(d[1].ts).toBeGreaterThan(d[0].ts);
   });
 });
