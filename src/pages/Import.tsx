@@ -167,7 +167,7 @@ export default function Import() {
             : "Húzd ide a fájlokat, vagy kattints a tallózáshoz"}
         </div>
         <div className="text-sm text-[var(--color-muted)]">
-          Támogatott: Lightyear CSV, Magyar Államkincstár XLS/XLSX, 1Money CSV
+          Támogatott: Magyar Államkincstár XLS/XLSX. A Lightyear és a pénzáramlás (PocketPilot) adatai automatikusan érkeznek.
         </div>
         <input
           ref={inputRef}

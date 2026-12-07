@@ -108,6 +108,8 @@
   amelyhez az appban nincs párja (`unmappedAccounts`), az app megnyitáskor létrehozza (`createNewAccounts`: id `ly-<connector-id>`, a névből TBSZ-gyűjtőév, kezdettől bekapcsolva),
   a bot egyszer jelez Telegramon, januárban egyszeri emlékeztető megy az engedélyről (`tbszReminder`). A kézzel törölt számla nem épül újra. Az így létrejött számlához CSV-t ne importálj
   (a CSV-s számla más id-t kapna, a tételek duplázódnának); a fennmaradó eltérést az egyeztetés jelzi.
+- **A Lightyear- és az 1Money-CSV importja ki van kapcsolva** (`src/lib/parsers/index.ts` `DISABLED_IMPORTS`; 2026-12-07): az Importálás oldal hibával visszautasítja (az Államkincstár XLS marad). A parserek kódja megvan
+  (a tesztek és egy későbbi visszakapcsolás miatt): visszakapcsolás = a `DISABLED_IMPORTS` megfelelő értéke `false`. A Lightyear adatai a connectorból jönnek, a pénzáramlás a PocketPilotból.
 - **Díj-kimutatás**: `src/lib/fees.ts` + a panel „Díjak” kártyája (évente, típusonként, a nap árfolyamán Ft-ban); a bot havi zárásában is egy sor (`lightyearFeeLines`, a `Context.lightyearFees`-ből).
 - **Napi érték összevetése**: a panel a számla app-beli értékgörbéjét (`buildValueSeries([számla])`) veti össze a Lightyear zárónapi értékeivel (`lightyearHistory.ts`, 1% tűrés, csak a közös napok); vonaldiagramon (app vs. Lightyear, az eltérő napok pontozva) és listán mutatja, nem pótol semmit.
 
