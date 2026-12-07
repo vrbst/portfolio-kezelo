@@ -9,7 +9,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import type { Account } from "./model";
 import { REMOTE_LIGHTYEAR_PATH, parseRemoteLightyear, type RemoteLightyearFile } from "./lightyearRemote";
-import { planFeed } from "./lightyearMap";
+import { accountsToCreate, planFeed } from "./lightyearMap";
 import { emptyParsed, type ParsedImport } from "./parsers/types";
 import { useAlertsReadiness, usePortfolio } from "./store";
 
@@ -43,7 +43,20 @@ export function useLightyearFile(): FeedState {
 }
 
 /** Adds the activities of the switched-on accounts the app does not have yet. Returns how many. */
+/**
+ * An account that appeared in the connector (a new TBSZ) gets its app account
+ * here, switched on from the start. One that was deleted in the app stays deleted.
+ */
+export async function createNewAccounts(file: RemoteLightyearFile): Promise<number> {
+  const s = usePortfolio.getState();
+  const fresh = accountsToCreate(file, s.accounts, s.transactions, s.instruments, s.deletedAccounts);
+  if (!fresh.length) return 0;
+  await s.importParsed({ ...emptyParsed("Lightyear (automatikus)"), accounts: fresh });
+  return fresh.length;
+}
+
 export async function applyLightyearFeed(file: RemoteLightyearFile): Promise<number> {
+  await createNewAccounts(file);
   const s = usePortfolio.getState();
   const plan = planFeed(file, s.accounts, s.transactions.map((t) => t.id));
   if (!plan.transactions.length) return 0;

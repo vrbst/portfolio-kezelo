@@ -104,6 +104,10 @@
   csak zöld ellenőrzéssel engedi (`verifyAccount`: darabszám, készpénz, hézag nélküli párosítás), mentés-letöltés után. Átállt számlára a CSV-import kimarad (`excludeSwitched`).
 - Az app (`useLightyearFeed`, 10 perc) és a bot (`data.ts` `applyLightyearFeed`, 30 perces gyorsítótár) ugyanazzal a `planFeed`-del veszi be.
 - **Egyeztetés**: a job feltöltés után összeveti a papírok darabszámát és a készpénzt (`reconcile.ts`); Telegram-üzenet csak ha az azonos eltérés két egymást követő futásban is megvan, naponta legfeljebb egy.
+- **Új számla** (pl. a következő TBSZ): a connector csak a megadott engedélyű számlákat látja, a hiányzó engedélyt nem lehet lekérdezni. Ha a `listAccounts`-ban olyan számla jelenik meg,
+  amelyhez az appban nincs párja (`unmappedAccounts`), az app megnyitáskor létrehozza (`createNewAccounts`: id `ly-<connector-id>`, a névből TBSZ-gyűjtőév, kezdettől bekapcsolva),
+  a bot egyszer jelez Telegramon, januárban egyszeri emlékeztető megy az engedélyről (`tbszReminder`). A kézzel törölt számla nem épül újra. Az így létrejött számlához CSV-t ne importálj
+  (a CSV-s számla más id-t kapna, a tételek duplázódnának); a fennmaradó eltérést az egyeztetés jelzi.
 - **Díj-kimutatás**: `src/lib/fees.ts` + a panel „Díjak” kártyája (évente, típusonként, a nap árfolyamán Ft-ban); a bot havi zárásában is egy sor (`lightyearFeeLines`, a `Context.lightyearFees`-ből).
 - **Napi érték összevetése**: a panel a számla app-beli értékgörbéjét (`buildValueSeries([számla])`) veti össze a Lightyear zárónapi értékeivel (`lightyearHistory.ts`, 1% tűrés, csak a közös napok); az eltérő napokat listázza, nem pótol semmit.
 

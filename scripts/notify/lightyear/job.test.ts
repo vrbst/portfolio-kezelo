@@ -177,7 +177,10 @@ describe("the Lightyear sync job", () => {
   describe("the check against the app", () => {
     // A switched-on account whose feed rows give another cash than the connector reports.
     const app = async () => ({
-      accounts: [{ id: "A1", name: "Teszt TBSZ", provider: "lightyear", lightyearId: ACC_TBSZ, lightyearFrom: "2026-01-01T00:00:00.000Z" }] as never[],
+      accounts: [
+        { id: "A1", name: "Teszt TBSZ", provider: "lightyear", lightyearId: ACC_TBSZ, lightyearFrom: "2026-01-01T00:00:00.000Z" },
+        { id: "A0", name: "Teszt fő", provider: "lightyear", lightyearId: ACC_MAIN, lightyearFrom: "2026-01-01T00:00:00.000Z" },
+      ] as never[],
       transactions: [] as never[],
       instruments: [] as never[],
     });
@@ -199,6 +202,40 @@ describe("the Lightyear sync job", () => {
       const run = await runLightyearJob(deps, at(12, 7, 8));
       expect(run.error).toBeUndefined();
       expect(run.wrote).toBe(true);
+    });
+  });
+
+  describe("a new connector account and the January reminder", () => {
+    const empty = async () => ({ accounts: [] as never[], transactions: [] as never[], instruments: [] as never[] });
+    const bothMapped = async () => ({
+      accounts: [
+        { id: "A1", name: "t", provider: "lightyear", lightyearId: ACC_TBSZ, lightyearFrom: "2026-01-01T00:00:00.000Z" },
+        { id: "A0", name: "f", provider: "lightyear", lightyearId: ACC_MAIN, lightyearFrom: "2026-01-01T00:00:00.000Z" },
+      ] as never[],
+      transactions: [] as never[],
+      instruments: [] as never[],
+    });
+    it("tells once about an account the app has no account for, not again", async () => {
+      deps.app = empty;
+      const first = await runLightyearJob(deps, at(12, 7, 8));
+      expect(first.message).toContain("Új Lightyear-számla");
+      expect(first.message).toContain("TBSZ");
+      const second = await runLightyearJob(deps, at(12, 7, 11));
+      expect(second.message ?? "").not.toContain("Új Lightyear-számla");
+    });
+    it("tells nothing when every account has its counterpart", async () => {
+      deps.app = bothMapped;
+      const run = await runLightyearJob(deps, at(12, 7, 8));
+      expect(run.message ?? "").not.toContain("Új Lightyear-számla");
+    });
+    it("reminds once in January about the new TBSZ vintage, not when that year's account is visible", async () => {
+      deps.app = bothMapped;
+      const jan = await runLightyearJob(deps, at(1, 5, 8));
+      expect(jan.message).toContain("Új TBSZ-gyűjtőév (2026)");
+      const again = await runLightyearJob(deps, at(1, 6, 8));
+      expect(again.message ?? "").not.toContain("TBSZ-gyűjtőév");
+      const june = await runLightyearJob(deps, at(6, 5, 8));
+      expect(june.message ?? "").not.toContain("TBSZ-gyűjtőév");
     });
   });
 });

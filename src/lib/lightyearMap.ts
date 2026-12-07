@@ -443,3 +443,44 @@ export function planFeed(
   }
   return { transactions, instruments: [...instruments.values()] };
 }
+
+/** The accounts of the connector that no account of the app can stand for (every app account is taken, or there is none). */
+export function unmappedAccounts(file: RemoteLightyearFile, accounts: Account[], txs: Transaction[], instruments: Instrument[]): LyAccount[] {
+  const unmapped = new Set(suggestAccountMap(file, accounts, txs, instruments).filter((s) => !s.accountId).map((s) => s.lyId));
+  return file.accounts.filter((a) => unmapped.has(a.id));
+}
+
+/** The id the app gives the account it builds for a connector account: the same on every device, so two devices never make two. */
+export const autoAccountId = (lyId: string) => `ly-${lyId}`;
+
+/**
+ * The app account for a connector account that has none, e.g. a new TBSZ: the
+ * name decides the kind ("TBSZ 2027" → tbsz, gyűjtőév 2027), it is switched on
+ * from the start (every activity comes from the connector, there is no CSV).
+ */
+export function newAccountFor(ly: LyAccount): Account {
+  const year = /tbsz\D{0,3}(\d{4})/i.exec(ly.name)?.[1];
+  return {
+    id: autoAccountId(ly.id),
+    name: ly.name,
+    provider: "lightyear",
+    kind: year ? "tbsz" : "regular",
+    currency: (ly.currency as Account["currency"]) ?? "HUF",
+    ...(year ? { tbszYear: Number(year) } : {}),
+    lightyearId: ly.id,
+    lightyearFrom: new Date(0).toISOString(),
+  };
+}
+
+/** The new accounts to create now: unmapped ones the user has not deleted before. */
+export function accountsToCreate(
+  file: RemoteLightyearFile,
+  accounts: Account[],
+  txs: Transaction[],
+  instruments: Instrument[],
+  deleted: Record<string, string>,
+): Account[] {
+  return unmappedAccounts(file, accounts, txs, instruments)
+    .filter((l) => !(autoAccountId(l.id) in deleted))
+    .map(newAccountFor);
+}
