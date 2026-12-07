@@ -283,8 +283,10 @@ export interface SavingsProgress {
    */
   monthlyNeededHuf: number;
   /**
-   * The monthly saving once it runs: = monthlyNeededHuf, or — before a later
-   * saving start (savingStartsOn) — the gap spread over the months from it.
+   * The monthly saving of the months AFTER the current one: the gap left once
+   * this month's remainder is paid, over the later pay days (so an overpaid
+   * month lowers it) — or, before a later saving start (savingStartsOn), the
+   * gap spread over the months from it. In the last month = monthlyNeededHuf.
    */
   plannedMonthlyHuf: number;
   /** YYYY-MM-DD: the saving start, while it is in a later month (else undefined). */
@@ -1189,9 +1191,17 @@ export function computeSavingsProgress(
       : monthsLeft > 0
         ? gapAtMonthStart / monthsLeft
         : gapHuf;
+    const thisMonthNetHuf = netThisEffectiveMonth(goal, txs, instruments, fx, now) + reservedNowMonth;
+    // The months AFTER this one: what is still missing once this month's own
+    // remainder is paid, over the later pay days. An overpaid month (or a part-
+    // paid one) is thus reflected in the coming months' figure, while the
+    // month's own quota stays stable (monthlyNeededHuf).
+    const laterMonths = monthsLeft - 1;
     const plannedMonthlyHuf = notYet
       ? gapHuf / (paydaysUntil(new Date(fromMs), dateMs) + 1)
-      : monthlyNeededHuf;
+      : laterMonths > 0
+        ? Math.max(0, gapHuf - Math.max(0, monthlyNeededHuf - thisMonthNetHuf)) / laterMonths
+        : monthlyNeededHuf;
 
     return {
       goal,
@@ -1209,7 +1219,7 @@ export function computeSavingsProgress(
       plannedMonthlyHuf,
       savingStartsOn: notYet ? goal.saveFrom!.slice(0, 10) : undefined,
       couponRoomHuf,
-      thisMonthNetHuf: netThisEffectiveMonth(goal, txs, instruments, fx, now) + reservedNowMonth,
+      thisMonthNetHuf,
       reservedHuf,
       autoCashHuf: cash.cashHuf,
       heldCashByAccount: needHeldCash(

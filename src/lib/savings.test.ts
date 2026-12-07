@@ -504,6 +504,44 @@ describe("savings goal – a later saving start (saveFrom)", () => {
   });
 });
 
+describe("savings goal – an overpaid month lowers the coming months' figure", () => {
+  const base: SavingsGoal = {
+    id: "o",
+    name: "Túlfizetett",
+    targetHuf: 1_000_000,
+    targetDate: "2027-03-01",
+    instrumentKeys: [],
+    includeCoupons: false,
+    createdAt: "2026-01-01",
+  };
+  const prog = (g: SavingsGoal) =>
+    computeSavingsProgress([g], [ACC], [], instruments, new Map(), {}, at("2026-12-07"))[0];
+
+  it("fixture: nothing saved, the quota is the gap over every month left", () => {
+    const p = prog(base);
+    expect(p.monthsLeft).toBe(4);
+    expect(p.monthlyNeededHuf).toBeCloseTo(250_000);
+    expect(p.plannedMonthlyHuf).toBeCloseTo(250_000);
+  });
+
+  it("the month's quota is met with a surplus: the rest is spread over the months after it", () => {
+    const g = { ...base, reserves: [{ id: "r", amountHuf: 450_000, date: "2026-12-03" }] };
+    const p = prog(g);
+    expect(p.gapHuf).toBeCloseTo(550_000);
+    // The month's own quota stays stable (month-start position)…
+    expect(p.monthlyNeededHuf).toBeCloseTo(250_000);
+    // …but what is still to come is the remaining gap over the 3 later months.
+    expect(p.plannedMonthlyHuf).toBeCloseTo(550_000 / 3);
+  });
+
+  it("a part-paid month: the month's remainder is taken off first", () => {
+    const g = { ...base, reserves: [{ id: "r", amountHuf: 100_000, date: "2026-12-03" }] };
+    const p = prog(g);
+    // gap 900 000 − 150 000 still due this month = 750 000 over 3 months.
+    expect(p.plannedMonthlyHuf).toBeCloseTo(250_000);
+  });
+});
+
 describe("closed goals", () => {
   it("activeGoals drops the goals closed by hand", () => {
     const open: SavingsGoal = {
