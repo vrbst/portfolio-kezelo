@@ -230,6 +230,14 @@ export default function GoalCard({
             (összesen <span className="amt">{formatMoney(p.gapHuf)}</span> hiányzik). Addig nincs
             havi teendő.
           </span>
+        ) : p.daysLeft > 0 && hasSource && planHuf <= 1 && p.monthsLeft > 1 ? (
+          <span>
+            A {p.monthAdjective} keret teljesítve ✓. A következő {p.monthsLeft - 1} hónapban havi{" "}
+            <span className="amt font-semibold text-[var(--color-brand)]">
+              {formatMoney(p.plannedMonthlyHuf)}
+            </span>{" "}
+            félretétel kell.
+          </span>
         ) : p.daysLeft > 0 ? (
           <span>
             Havi{" "}
