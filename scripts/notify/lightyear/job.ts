@@ -24,7 +24,7 @@ import {
 } from "../../../src/lib/lightyearRemote";
 import type { NewsStore } from "../news/job";
 import type { Fetched, FetchWindow } from "./collect";
-import { mismatchKey, mismatchMessage, reconcile, type AppState } from "./reconcile";
+import { mismatchKey, mismatchMessage, newAccountMessage, newAccountsToTell, reconcile, tbszReminder, type AppState } from "./reconcile";
 
 export const LIGHTYEAR_JOB = "lightyear-sync";
 /** How far back a normal run asks, and how often a full one runs anyway. */
@@ -51,6 +51,10 @@ interface JobState {
   historyThrough?: string;
   /** The difference seen at the last check: how many runs in a row, and the day it was told. */
   mismatch?: { key: string; runs: number; told?: string };
+  /** Connector accounts the owner was told about (a new account the app has no account for). */
+  announced?: string[];
+  /** The year the January TBSZ reminder went out. */
+  tbszReminded?: number;
 }
 
 /** `error` fails the run (the next one tries again); `message` goes to Telegram. */
@@ -145,10 +149,21 @@ export async function runLightyearJob(deps: LightyearJobDeps, now: Date): Promis
   // A new account has no curve yet: ask it all again.
   if (newAccount) delete next.historyThrough;
 
-  let message: string | undefined;
+  const messages: string[] = [];
+  const reminder = tbszReminder(file, now, state.tbszReminded);
+  if (reminder) {
+    messages.push(reminder);
+    next.tbszReminded = now.getFullYear();
+  }
   if (deps.app) {
     try {
-      const found = reconcile(file, await deps.app());
+      const appState = await deps.app();
+      const fresh = newAccountsToTell(file, appState, state.announced ?? []);
+      if (fresh.length) {
+        messages.push(newAccountMessage(fresh.map((f) => f.name)));
+        next.announced = [...(state.announced ?? []), ...fresh.map((f) => f.id)];
+      }
+      const found = reconcile(file, appState);
       if (!found.length) delete next.mismatch;
       else {
         const key = mismatchKey(found);
@@ -157,7 +172,7 @@ export async function runLightyearJob(deps: LightyearJobDeps, now: Date): Promis
         next.mismatch = { key, runs, ...(told ? { told } : {}) };
         // Twice in a row: a trade that is still being booked fades by itself. At most one message a day.
         if (runs >= 2 && told !== today) {
-          message = mismatchMessage(found);
+          messages.push(mismatchMessage(found));
           next.mismatch.told = today;
         }
       }
@@ -167,5 +182,5 @@ export async function runLightyearJob(deps: LightyearJobDeps, now: Date): Promis
     }
   }
   saveJobState(deps.stateFile, next);
-  return { wrote, ...(message ? { message } : {}) };
+  return { wrote, ...(messages.length ? { message: messages.join("\n\n") } : {}) };
 }

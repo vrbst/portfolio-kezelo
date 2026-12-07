@@ -4,7 +4,7 @@
 // build). A difference usually means a missing row: a statement not imported
 // yet. Pure; the job decides when it is worth a message.
 
-import { activityToTransactions, compareBalances, planFeed, suggestAccountMap, type BalanceDiff } from "../../../src/lib/lightyearMap";
+import { activityToTransactions, compareBalances, planFeed, suggestAccountMap, unmappedAccounts, type BalanceDiff } from "../../../src/lib/lightyearMap";
 import type { RemoteLightyearFile } from "../../../src/lib/lightyearRemote";
 import type { Account, Instrument, Transaction } from "../../../src/lib/model";
 import { computeAccountSummary } from "../../../src/lib/portfolio";
@@ -58,4 +58,27 @@ export function mismatchMessage(m: Mismatch[]): string {
   }
   lines.push("", "Valószínűleg hiányzik egy tétel: importáld a friss kivonatot, vagy kapcsold át a számlát automatikus adatra (Importálás oldal).");
   return lines.join("\n");
+}
+
+/** The connector accounts the app has no account for (the ids already announced left out). */
+export function newAccountsToTell(file: RemoteLightyearFile, app: AppState, announced: string[]): { id: string; name: string }[] {
+  return unmappedAccounts(file, app.accounts, app.transactions, app.instruments)
+    .filter((a) => !announced.includes(a.id))
+    .map((a) => ({ id: a.id, name: a.name }));
+}
+
+export function newAccountMessage(names: string[]): string {
+  return `🆕 Új Lightyear-számla: ${names.join(", ")}. Az app a következő megnyitásánál létrehozza hozzá a számlát (TBSZ-nél a gyűjtőévvel), és onnantól automatikusan frissül.`;
+}
+
+/**
+ * The January reminder about the new TBSZ vintage: a new account is visible to
+ * the connector only if it was granted access, and that cannot be asked. Once a
+ * year, and not when an account of that year is visible already.
+ */
+export function tbszReminder(file: RemoteLightyearFile, now: Date, lastYear: number | undefined): string | undefined {
+  const year = now.getFullYear();
+  if (now.getMonth() !== 0 || lastYear === year) return undefined;
+  if (file.accounts.some((a) => a.name.includes(String(year)))) return undefined;
+  return `📅 Új TBSZ-gyűjtőév (${year}): ha nyitottál új TBSZ-t a Lightyearben, add meg rá az engedélyt a connectornál (Lightyear → csatlakoztatott alkalmazások), különben az app nem látja. Ha nem nyitottál, ez az üzenet nem érint.`;
 }

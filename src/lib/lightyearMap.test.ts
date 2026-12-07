@@ -4,7 +4,9 @@ import { computeAccountSummary } from "./portfolio";
 import { parseLightyear } from "./parsers/lightyear";
 import {
   activityInstant,
+  accountsToCreate,
   activityToTransactions,
+  newAccountFor,
   pairRows,
   planFeed,
   suggestAccountMap,
@@ -279,3 +281,21 @@ describe("planFeed", () => {
 });
 
 export type { Instrument };
+
+describe("a new connector account", () => {
+  const tbsz = account("ly-new", [], { name: "TBSZ 2027" });
+  it("builds a tbsz account of the gyűjtőév from the name, switched on from the start", () => {
+    const a = newAccountFor(tbsz);
+    expect(a).toMatchObject({ id: "ly-ly-new", kind: "tbsz", tbszYear: 2027, provider: "lightyear", lightyearId: "ly-new" });
+    expect(Date.parse(a.lightyearFrom!)).toBe(0);
+    expect(newAccountFor(account("x", [], { name: "Főszámla" })).kind).toBe("regular");
+  });
+  it("creates it only for an account no app account stands for, and not one that was deleted", () => {
+    const file = fileOf(account(LY_A, apiThree()), tbsz);
+    const mapped = app("A", { lightyearId: LY_A, lightyearFrom: "2026-01-01T00:00:00.000Z" });
+    expect(accountsToCreate(file, [mapped], [], [], {}).map((a) => a.lightyearId)).toEqual(["ly-new"]);
+    expect(accountsToCreate(file, [mapped], [], [], { "ly-ly-new": "2026-12-01" })).toEqual([]);
+    // a free app account is the better match: it is for the owner to decide, nothing is created
+    expect(accountsToCreate(file, [mapped, app("B")], [], [], {})).toEqual([]);
+  });
+});
