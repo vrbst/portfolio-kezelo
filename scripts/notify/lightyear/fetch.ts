@@ -24,6 +24,11 @@ export function lightyearPrompt(w: FetchWindow): string {
     "2. Minden számlára hívd meg a mcp__lightyear__getBalances eszközt (accountId = a számla azonosítója).",
     `3. Minden számlára hívd meg a mcp__lightyear__listActivity eszközt ezekkel a paraméterekkel: accountId = a számla azonosítója, from = "${w.from}", to = "${w.to}", size = 50, page = 0. Más paramétert (types) ne adj meg.`,
     "4. Ha a listActivity válaszában hasMore értéke true, hívd meg ugyanazzal a számlával és ugyanazokkal a paraméterekkel, de eggyel nagyobb page értékkel, és ismételd, amíg hasMore false nem lesz.",
+    ...(w.history?.length
+      ? [
+          `5. Minden számlára hívd meg a mcp__lightyear__getBalanceHistory eszközt, külön-külön ezekkel az időszakokkal (accountId = a számla azonosítója): ${w.history.map((h) => `from = "${h.from}", to = "${h.to}"`).join("; ")}. Ha valamelyik hívás hibát ad, hagyd ki, és folytasd a többivel.`,
+        ]
+      : []),
     "Más eszközt ne használj, és semmit ne módosíts.",
   ].join("\n");
 }
