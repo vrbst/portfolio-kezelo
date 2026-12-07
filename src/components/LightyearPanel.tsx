@@ -7,8 +7,10 @@ import { applyLightyearFeed, useLightyearFile } from "../lib/lightyearFeed";
 import { suggestAccountMap, verifyAccount } from "../lib/lightyearMap";
 import type { LyAccount, RemoteLightyearFile } from "../lib/lightyearRemote";
 import type { Account } from "../lib/model";
-import { formatDate, formatDateTime } from "../lib/format";
+import { formatDate, formatDateTime, formatMoney } from "../lib/format";
 import { LightyearFees } from "./LightyearFees";
+import { buildValueSeries } from "../lib/series";
+import { compareHistory } from "../lib/lightyearHistory";
 
 /**
  * The Lightyear accounts as the connector reports them, next to the app's: each
@@ -54,6 +56,9 @@ function AccountRow({ file, ly, suggestion, accounts }: { file: RemoteLightyearF
   const transactions = usePortfolio((s) => s.transactions);
   const instruments = usePortfolio((s) => s.instruments);
   const updateAccount = usePortfolio((s) => s.updateAccount);
+  const prices = usePortfolio((s) => s.prices);
+  const fx = usePortfolio((s) => s.fx);
+  const historyFile = usePortfolio((s) => s.historyFile);
   const candidates = accounts.filter((a) => a.provider === "lightyear");
   const current = candidates.find((a) => a.lightyearId === ly.id);
   const [pick, setPick] = useState<string | undefined>();
@@ -64,6 +69,12 @@ function AccountRow({ file, ly, suggestion, accounts }: { file: RemoteLightyearF
   const appAccount = candidates.find((a) => a.id === appId);
   // (no useMemo: the React Compiler memoizes this)
   const check = appAccount && !switchedOn ? verifyAccount(file, ly, appAccount, transactions, instruments) : undefined;
+
+  const lyDays = file.history?.[ly.id];
+  const curve =
+    appAccount && lyDays?.length
+      ? compareHistory(buildValueSeries([appAccount], transactions, new Map(instruments.map((i) => [i.key, i])), prices, fx, historyFile, new Date(), false), lyDays)
+      : undefined;
 
   async function switchOn() {
     if (!appAccount || !check?.ok) return;
@@ -136,6 +147,21 @@ function AccountRow({ file, ly, suggestion, accounts }: { file: RemoteLightyearF
             {check.counts.matched} közös tétel · {check.counts.fresh} új, amit az átváltás behozna
           </li>
         </ul>
+      )}
+      {curve && curve.compared > 0 && (
+        <div className="mt-3 text-sm">
+          <div className="text-[var(--color-muted)]">
+            Napi érték a Lightyearhez képest: {curve.compared} napból {curve.off.length} tér el 1%-nál jobban.
+          </div>
+          {curve.off.slice(0, 5).map((d) => (
+            <div key={d.date} className="flex justify-between gap-3 text-xs">
+              <span>{formatDate(d.date)}</span>
+              <span>
+                <Amt>{formatMoney(d.app, "HUF")}</Amt> az appban, <Amt>{formatMoney(d.lightyear, "HUF")}</Amt> a Lightyearben ({(d.pct * 100).toFixed(1)}%)
+              </span>
+            </div>
+          ))}
+        </div>
       )}
       {note && <p className="mt-2 text-sm text-[var(--color-muted)]">{note}</p>}
     </div>

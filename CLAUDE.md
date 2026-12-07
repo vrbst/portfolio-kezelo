@@ -104,7 +104,8 @@
   csak zöld ellenőrzéssel engedi (`verifyAccount`: darabszám, készpénz, hézag nélküli párosítás), mentés-letöltés után. Átállt számlára a CSV-import kimarad (`excludeSwitched`).
 - Az app (`useLightyearFeed`, 10 perc) és a bot (`data.ts` `applyLightyearFeed`, 30 perces gyorsítótár) ugyanazzal a `planFeed`-del veszi be.
 - **Egyeztetés**: a job feltöltés után összeveti a papírok darabszámát és a készpénzt (`reconcile.ts`); Telegram-üzenet csak ha az azonos eltérés két egymást követő futásban is megvan, naponta legfeljebb egy.
-- **Díj-kimutatás**: `src/lib/fees.ts` + a panel „Díjak” kártyája (évente, típusonként, a nap árfolyamán Ft-ban).
+- **Díj-kimutatás**: `src/lib/fees.ts` + a panel „Díjak” kártyája (évente, típusonként, a nap árfolyamán Ft-ban); a bot havi zárásában is egy sor (`lightyearFeeLines`, a `Context.lightyearFees`-ből).
+- **Napi érték összevetése**: a panel a számla app-beli értékgörbéjét (`buildValueSeries([számla])`) veti össze a Lightyear zárónapi értékeivel (`lightyearHistory.ts`, 1% tűrés, csak a közös napok); az eltérő napokat listázza, nem pótol semmit.
 
 ## Telegram-beszélgetés a portfólióról (szabad szöveg)
 - Minden nem-parancs üzenet (`tg-hub.app.json` `freeText: true`) kérdés az AI-nak, a my-claude-hubon át (Opus, WebSearch/WebFetch; modell: `CHAT_MODEL`).
