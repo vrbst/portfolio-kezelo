@@ -101,6 +101,7 @@ import { liveTargetVersions } from "../../src/lib/targetCheck";
 import { futureBondCashflows } from "../../src/lib/bonds";
 import { REMOTE_LIGHTYEAR_PATH, parseRemoteLightyear } from "../../src/lib/lightyearRemote";
 import { planFeed } from "../../src/lib/lightyearMap";
+import { collectFees, type FeeEntry } from "../../src/lib/fees";
 import { NOTIFY_DIR, githubToken, installLocalStorage, type NotifyEnv } from "./env";
 import { resolve as resolvePath } from "node:path";
 import { cachedText } from "./outlook/cachedText";
@@ -154,6 +155,8 @@ export interface Context {
    */
   outlook?: OutlookFile | null;
   aiUsage?: AiUsageRecord[];
+  /** What Lightyear charged (the connector's activities); absent = no file. */
+  lightyearFees?: FeeEntry[];
 }
 
 async function fetchJson<T>(
@@ -233,8 +236,7 @@ async function applyPocketPilotCashflow(env: NotifyEnv): Promise<void> {
  * the snapshot — the same rows (same ids) the app builds, so the bot sees them
  * before any device has synced. Best-effort, cached for half an hour.
  */
-export async function applyLightyearFeed(env: NotifyEnv, snapshot: PortfolioSnapshot): Promise<void> {
-  if (!snapshot.accounts.some((a) => a.lightyearId)) return;
+export async function applyLightyearFeed(env: NotifyEnv, snapshot: PortfolioSnapshot): Promise<FeeEntry[] | undefined> {
   const [owner, repo] = env.syncRepo.split("/");
   try {
     const text = await withTimeout(
@@ -245,11 +247,15 @@ export async function applyLightyearFeed(env: NotifyEnv, snapshot: PortfolioSnap
       null,
     );
     if (!text) return;
-    const plan = planFeed(parseRemoteLightyear(text), snapshot.accounts, snapshot.transactions.map((t) => t.id));
-    if (!plan.transactions.length) return;
+    const file = parseRemoteLightyear(text);
+    const fees = collectFees(file);
+    if (!snapshot.accounts.some((a) => a.lightyearId)) return fees;
+    const plan = planFeed(file, snapshot.accounts, snapshot.transactions.map((t) => t.id));
+    if (!plan.transactions.length) return fees;
     snapshot.transactions = [...snapshot.transactions, ...plan.transactions];
     const have = new Set(snapshot.instruments.map((i) => i.key));
     snapshot.instruments = [...snapshot.instruments, ...plan.instruments.filter((i) => !have.has(i.key))];
+    return fees;
   } catch (e) {
     console.error("lightyear feed:", (e as Error).message);
   }
@@ -323,7 +329,7 @@ export async function loadContext(env: NotifyEnv, aiUsageFile?: string): Promise
   installLocalStorage();
   applyRemotePrefs(snapshot.prefs);
   await applyPocketPilotCashflow(env);
-  await applyLightyearFeed(env, snapshot);
+  const lightyearFees = await applyLightyearFeed(env, snapshot);
 
   const tickerTypes = new Set(["etf", "stock", "fund"]);
   const targets = snapshot.instruments
@@ -355,6 +361,7 @@ export async function loadContext(env: NotifyEnv, aiUsageFile?: string): Promise
     idleCashHuf: env.idleCashHuf,
     reserveGraceDays: env.reserveGraceDays,
   });
+  if (lightyearFees?.length) ctx.lightyearFees = lightyearFees;
   if (aiUsageFile) ctx.aiUsage = readAiUsage(aiUsageFile);
   // Only a forecast on "Kilátások alapján" needs it (and then at most every
   // half hour, see loadOutlook). A failed read is null, and said so in the text.

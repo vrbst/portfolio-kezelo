@@ -34,6 +34,9 @@ import { benchmarkIndex, BENCHMARK, computeReturns, monthlyPerformance } from ".
 import { computeIncomeByYear } from "../../src/lib/income";
 import { tbszExitScenarios, tbszStatus } from "../../src/lib/tbsz";
 import { addDaysIso, toLocalDay, txDay } from "../../src/lib/day";
+import { feeReport } from "../../src/lib/fees";
+import { buildFxHistory, histFxRate } from "../../src/lib/portfolio";
+import type { Currency } from "../../src/lib/model";
 import {
   NEWS_EDITION_LABEL,
   itemsForAsset,
@@ -895,6 +898,18 @@ export function leftoverAnswer(ctx: Context, arg: string): { ok: boolean; html: 
   };
 }
 
+/** Lightyear's fees of the month and the year so far (empty without the connector's file or without a fee). */
+export function lightyearFeeLines(ctx: Context, month: Date): string[] {
+  if (!ctx.lightyearFees?.length) return [];
+  const history = buildFxHistory(ctx.transactions);
+  const rate = (ccy: string, at: string) => histFxRate(history, ccy as Currency, txDay(at), ctx.fx);
+  const year = feeReport(ctx.lightyearFees, month.getFullYear(), rate);
+  const m = year.byMonth[month.getMonth()];
+  if (!(year.totalHuf > 0)) return [];
+  const top = year.byKind[0];
+  return ["", `💸 Lightyear-díjak: ${ft(m)} ebben a hónapban, ${ft(year.totalHuf)} idén eddig` + (top ? ` (legtöbb: ${top.label.toLowerCase()}, ${ft(top.huf)})` : "")];
+}
+
 /** Report on the month before `ctx.at`. */
 export function monthlyText(ctx: Context): string {
   const endPrev = new Date(ctx.at.getFullYear(), ctx.at.getMonth(), 0);
@@ -937,6 +952,7 @@ export function monthlyText(ctx: Context): string {
       ...glideBucketLines(ctx),
     );
   lines.push(...monthlyPlanLines(ctx));
+  lines.push(...lightyearFeeLines(ctx, endPrev));
 
   // Forecast vs. reality: what earlier snapshots expected for this month.
   const curKey = localDay(ctx.at).slice(0, 7);
