@@ -30,6 +30,7 @@ export const DEADLINE_JOBS = [
   "outlook-ai",
   "outlook-ai-retry",
   "chat",
+  "lightyear-sync",
 ] as const;
 
 /** A job's `timeout` in the descriptor, ms. */

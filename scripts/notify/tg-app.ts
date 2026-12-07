@@ -53,13 +53,16 @@ import { ANALYSIS_SCHEMA } from "../../src/lib/aiAnalysis";
 import { NEWS_EDITION_LABEL, assetKey, digestAssets, type DigestAsset, type NewsEdition } from "../../src/lib/newsSchema";
 import { CHART_PREFIX, chartButtons, chartCaption, chartCard, chartMenuText, chartTargets, chartText, findTarget, type ChartTarget } from "./chart";
 import { chartSvg, svgToPng } from "./chartImage";
-import { loadContext, withGlideAlerts, withTimeout, type Context } from "./data";
+import { loadContext, loadSnapshot, withGlideAlerts, withTimeout, type Context } from "./data";
 import { loadState, updateState, type EventSlot, type State } from "./state";
 import { isDeepGlideAlert, updateGlideSignals } from "../../src/lib/rebalance";
 import { bypassesQuietHours, type Alert } from "../../src/lib/alerts";
 import { consolidatedHoldings } from "../../src/lib/portfolio";
 import { CASHFLOW_JOB, runCashflowJob, type CashflowJobDeps } from "./cashflow/job";
 import { runPocketPilotExport } from "./cashflow/pocketpilot";
+import { LIGHTYEAR_JOB, runLightyearJob, type LightyearJobDeps } from "./lightyear/job";
+import { LightyearFetchError } from "./lightyear/collect";
+import { fetchLightyear } from "./lightyear/fetch";
 import {
   fetchLiveHistory,
   fetchSymbolQuote,
@@ -188,6 +191,8 @@ export interface Deps {
   aiUsageFile?: string;
   /** PocketPilot's cash flow export → the sync repo (cashflow/). */
   cashflow?: () => CashflowJobDeps;
+  /** The Lightyear connector's data → the sync repo (lightyear/). */
+  lightyear?: () => LightyearJobDeps;
   /** Called with each request before it is handled (run_id and job deadline of the AI calls). */
   bindRequest?: (req: HubRequest) => void;
   /** SVG → PNG for /chart (default: headless Chromium); a test seam. */
@@ -285,6 +290,24 @@ export function defaultDeps(): Deps {
       rates: async (currencies) => (await fetchLiveHistory([], "10y", currencies)).fx,
       store: repoStore(env.syncRepo, newsGithubToken),
       stateFile: resolve(NOTIFY_DIR, "pocketpilot-cashflow.json"),
+    }),
+    lightyear: () => ({
+      // Its own hub-app and key: the connector's read tools, nothing else (one app = one key = one role).
+      fetch: (window) =>
+        fetchLightyear({
+          hub: { baseUrl: env.hubUrl, apiKey: env.lightyear.hubKey },
+          window,
+          runId: call.runId,
+          deadline: call.deadline,
+        }),
+      store: repoStore(env.syncRepo, newsGithubToken),
+      stateFile: resolve(NOTIFY_DIR, "lightyear-sync.json"),
+      since: env.lightyear.since,
+      // The check against the app: the synced snapshot, as the bot sees it.
+      app: async () => {
+        const snap = await loadSnapshot(env);
+        return { accounts: snap.accounts, transactions: snap.transactions, instruments: snap.instruments };
+      },
     }),
     runJob: hubRunJob,
     profile: () => loadProfile(),
@@ -487,6 +510,7 @@ export async function handleRequest(req: HubRequest, deps: Deps): Promise<HubRes
       if (req.job === "news-evening") return news(deps, "evening", req.manual === true);
       if (req.job === ANALYSIS_JOB) return analysisJob(deps, req.manual === true);
       if (req.job === CASHFLOW_JOB) return cashflowJob(deps);
+      if (req.job === LIGHTYEAR_JOB) return lightyearJob(deps);
       if (req.job === CHAT_JOB) return chatJob(deps);
       if (req.job === WHY_JOB) return whyMoved(deps);
       if (req.job === EVENT_JOB) return eventsJob(deps);
@@ -1114,6 +1138,22 @@ async function cashflowJob(deps: Deps): Promise<HubResponse> {
   const run = await runCashflowJob(deps.cashflow(), new Date());
   if (run.error) return fail(run.error);
   return { v: 1, messages: run.message ? [msg(esc(run.message))] : [] };
+}
+
+// ---- the Lightyear connector's data ---------------------------------------
+
+/** Job "lightyear-sync" (lightyear/job.ts): cash, holdings and activities → broker/lightyear.json of the sync repo; a message only when the app and Lightyear keep disagreeing. */
+async function lightyearJob(deps: Deps): Promise<HubResponse> {
+  if (!deps.lightyear) return fail("A Lightyear-szinkron nincs beállítva.");
+  try {
+    const run = await runLightyearJob(deps.lightyear(), new Date());
+    if (run.error) return fail(run.error);
+    return { v: 1, messages: run.message ? [msg(esc(run.message))] : [] };
+  } catch (e) {
+    // A hole in the download is a failed run (the next one tries again), not a crash.
+    if (e instanceof LightyearFetchError) return fail(`Lightyear: ${e.message}`);
+    throw e;
+  }
 }
 
 // ---- the nightly AI analysis --------------------------------------------

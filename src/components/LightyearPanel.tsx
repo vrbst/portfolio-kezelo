@@ -1,0 +1,143 @@
+import { useMemo, useState } from "react";
+import { CheckCircle2, XCircle, RefreshCw } from "lucide-react";
+import { Amt, Badge, Card } from "./ui";
+import { usePortfolio } from "../lib/store";
+import { downloadBackup } from "../lib/backup";
+import { applyLightyearFeed, useLightyearFile } from "../lib/lightyearFeed";
+import { suggestAccountMap, verifyAccount } from "../lib/lightyearMap";
+import type { LyAccount, RemoteLightyearFile } from "../lib/lightyearRemote";
+import type { Account } from "../lib/model";
+import { formatDate, formatDateTime } from "../lib/format";
+import { LightyearFees } from "./LightyearFees";
+
+/**
+ * The Lightyear accounts as the connector reports them, next to the app's: each
+ * can switch from the statement CSV to the automatic data once the check is
+ * green. Switching rewrites nothing (the CSV rows stay, the feed adds what is
+ * after them) and starts with a backup download.
+ */
+export function LightyearPanel() {
+  const { file, error } = useLightyearFile();
+  const accounts = usePortfolio((s) => s.accounts);
+  const transactions = usePortfolio((s) => s.transactions);
+  const instruments = usePortfolio((s) => s.instruments);
+  const suggestions = useMemo(
+    () => (file ? suggestAccountMap(file, accounts, transactions, instruments) : []),
+    [file, accounts, transactions, instruments],
+  );
+
+  if (!file && !error) return null;
+  return (
+    <Card className="mb-6 p-5" id="lightyear-auto">
+      <div className="mb-1 flex flex-wrap items-center gap-2">
+        <h2 className="text-lg font-semibold">Lightyear: automatikus adat</h2>
+        {file && <Badge tone="brand">frissítve: {formatDateTime(file.generatedAt)}</Badge>}
+      </div>
+      <p className="mb-4 text-sm text-[var(--color-muted)]">
+        A Lightyear adatait a háttérben 3 óránként letölti a rendszer, így a kivonatot nem kell kézzel feltöltened. Az átváltás nem ír át semmit: a már importált tételek maradnak, az
+        utolsó közös tétel utániakat az automatikus adat hozza. Előtte az app menti az adataidat, és csak akkor kapcsolható be, ha a Lightyear egyenlegével mindenben egyezik.
+      </p>
+      {error && <p className="mb-3 text-sm text-[var(--color-negative)]">A Lightyear-fájl nem olvasható: {error}</p>}
+      {file && (
+        <div className="space-y-3">
+          {file.accounts.map((ly) => (
+            <AccountRow key={ly.id} file={file} ly={ly} suggestion={suggestions.find((s) => s.lyId === ly.id)?.accountId} accounts={accounts} />
+          ))}
+        </div>
+      )}
+      {file && <LightyearFees file={file} />}
+    </Card>
+  );
+}
+
+function AccountRow({ file, ly, suggestion, accounts }: { file: RemoteLightyearFile; ly: LyAccount; suggestion?: string; accounts: Account[] }) {
+  const transactions = usePortfolio((s) => s.transactions);
+  const instruments = usePortfolio((s) => s.instruments);
+  const updateAccount = usePortfolio((s) => s.updateAccount);
+  const candidates = accounts.filter((a) => a.provider === "lightyear");
+  const current = candidates.find((a) => a.lightyearId === ly.id);
+  const [pick, setPick] = useState<string | undefined>();
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const appId = current?.id ?? pick ?? suggestion;
+  const switchedOn = current !== undefined;
+  const appAccount = candidates.find((a) => a.id === appId);
+  // (no useMemo: the React Compiler memoizes this)
+  const check = appAccount && !switchedOn ? verifyAccount(file, ly, appAccount, transactions, instruments) : undefined;
+
+  async function switchOn() {
+    if (!appAccount || !check?.ok) return;
+    setBusy(true);
+    try {
+      downloadBackup();
+      await updateAccount(appAccount.id, { lightyearId: ly.id, lightyearFrom: check.cutoff ?? file.generatedAt });
+      const added = await applyLightyearFeed(file);
+      setNote(`Bekapcsolva. ${added} új tétel került be.`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function switchOff() {
+    if (!current) return;
+    await updateAccount(current.id, { lightyearId: undefined, lightyearFrom: undefined });
+    setNote("Kikapcsolva: a már behozott tételek maradnak, újak nem jönnek; a kivonatot újra kézzel importálhatod.");
+  }
+
+  return (
+    <div className="rounded-xl border border-[var(--color-border)] p-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="font-medium">{ly.name}</div>
+        <Badge>{ly.activities.filter((a) => a.state === "COMPLETE").length} tevékenység</Badge>
+        {current ? (
+          <>
+            <Badge tone="positive">automatikus · {current.name}</Badge>
+            <span className="text-xs text-[var(--color-muted)]">a CSV-vel közös utolsó tétel: {formatDate(current.lightyearFrom)}</span>
+            <button className="btn-ghost ml-auto text-sm" onClick={switchOff}>
+              Kikapcsolás
+            </button>
+          </>
+        ) : (
+          <>
+            <label className="flex items-center gap-2 text-sm text-[var(--color-muted)]">
+              Az app számlája:
+              <select className="input" value={appAccount?.id ?? ""} onChange={(e) => setPick(e.target.value || undefined)}>
+                <option value="">(nincs kiválasztva)</option>
+                {candidates.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button className="btn-primary ml-auto flex items-center gap-2" disabled={!check?.ok || busy} onClick={switchOn}>
+              <RefreshCw className="h-4 w-4" />
+              Átváltás automatikusra
+            </button>
+          </>
+        )}
+      </div>
+      {check && (
+        <ul className="mt-3 space-y-1 text-sm">
+          {check.items.map((i) => (
+            <li key={i.label} className="flex items-start gap-2">
+              {i.ok ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[var(--color-positive)]" /> : <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--color-negative)]" />}
+              <span>
+                {i.label}
+                {i.detail && (
+                  <span className="block text-xs text-[var(--color-muted)]">
+                    <Amt>{i.detail}</Amt>
+                  </span>
+                )}
+              </span>
+            </li>
+          ))}
+          <li className="pt-1 text-xs text-[var(--color-muted)]">
+            {check.counts.matched} közös tétel · {check.counts.fresh} új, amit az átváltás behozna
+          </li>
+        </ul>
+      )}
+      {note && <p className="mt-2 text-sm text-[var(--color-muted)]">{note}</p>}
+    </div>
+  );
+}

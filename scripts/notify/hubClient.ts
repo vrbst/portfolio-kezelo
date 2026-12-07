@@ -14,12 +14,14 @@
 import {
   UnauthorizedError,
   ask,
+  askStream,
   asClaudeCodeResult,
   HubClientError,
   type AskOptions,
   type AskResult,
   type HubConnection as ClientConnection,
   type Priority,
+  type StreamEvent,
 } from "../../vendor/hub-client/index.js";
 
 export { CliError, DeadlineMissedError, HubClientError, QuotaExhaustedError, errorFromResponse, requestCapMs } from "../../vendor/hub-client/index.js";
@@ -69,4 +71,14 @@ export function toCliJson(res: HubAskResult): Record<string, unknown> {
 export function hubAsk(o: HubAskOptions, conn: HubConnection): Promise<HubAskResult> {
   if (!conn.apiKey) return Promise.reject(new UnauthorizedError("Nincs hub-kulcs: add meg a MY_CLAUDE_HUB_KEY-t a .notify/.env-ben."));
   return ask(o, conn);
+}
+
+/**
+ * The same call in stream mode: the events of the claude run (tool calls and
+ * their results too), the summary last. For jobs that need the tool RESULTS and
+ * not the model's words (lightyear/).
+ */
+export async function* hubAskStream(o: HubAskOptions, conn: HubConnection, keyName = "MY_CLAUDE_HUB_KEY"): AsyncGenerator<StreamEvent> {
+  if (!conn.apiKey) throw new UnauthorizedError(`Nincs hub-kulcs: add meg a ${keyName}-t a .notify/.env-ben.`);
+  yield* askStream(o, conn);
 }

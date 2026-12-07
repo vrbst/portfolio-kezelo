@@ -15,6 +15,8 @@ import { PageHeader, Card, Badge } from "../components/ui";
 import { formatDate } from "../lib/format";
 import { cashflowChanges, loadCashflow } from "../lib/cashflow";
 import { importCashflow, loadCashflowItems } from "../lib/cashflowItems";
+import { LightyearPanel } from "../components/LightyearPanel";
+import { excludeSwitched } from "../lib/lightyearFeed";
 
 export default function Import() {
   const navigate = useNavigate();
@@ -100,7 +102,7 @@ export default function Import() {
         .filter((a) => a.provider === "lightyear" && a.externalRef)
         .map((a) => a.externalRef!);
       const parsed = await parseFiles(Array.from(fileList), knownRefs);
-      setPreview(parsed);
+      setPreview(excludeSwitched(parsed, accounts));
     } catch (e) {
       // parseFiles guards per-file, so this is unexpected — but it must show
       // up as a message, not as a silent return to the idle state.
@@ -134,6 +136,8 @@ export default function Import() {
           a benne szereplő hónapokat a következő PocketPilot-átvételig felülírja.
         </p>
       )}
+
+      <LightyearPanel />
 
       <motion.div
         onDragOver={(e) => {

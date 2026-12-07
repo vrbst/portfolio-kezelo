@@ -85,6 +85,27 @@
 - Fizetésnapi hónapnak saját vége van (`CashflowMonth.end`): a lezártságot az `isComplete` dönti el, ne a naptári `monthEnd`.
 - A `data.json`-t a job nem írja (versenyhelyzet lenne a böngészővel).
 
+## Lightyear-adatok a connectorból
+- A `lightyear-sync` job (`scripts/notify/lightyear/`, 08, 11, 14, 17, 20, 23 óra) a Lightyear MCP-connectorból a számlák készpénzét, pozícióit (csak darabszám) és
+  tevékenységeit (rendelések díjakkal, átváltások, befizetések, belső átutalások) a szinkron-repó `broker/lightyear.json` fájljába írja, ha változott. Üzenetet csak tartós eltérésnél küld (lásd Egyeztetés).
+  A `data.json`-t nem írja (az a böngészőé). Az app adatait csak a bekapcsolt számláknál érinti (lásd lent).
+- A hívás a hub **`portfolio-lightyear`** appján megy (külön kulcs: `MY_CLAUDE_HUB_LIGHTYEAR_KEY`; Haiku, `tools: []`, csak a connector olvasó eszközei; az író eszközök
+  és a Claude Docs a hub-profil tiltólistáján). A connector-t a hub a felhasználó bejelentkezéséből tölti be.
+- **A számokat nem a modell szövege adja, hanem a stream `tool_result`-ja** (`collect.ts`): a modell csak meghívja az eszközöket. A letöltés hiányos, ha hiányzik egy számla
+  egyenlege, a tevékenység-lista nem a kért `from`–`to` ablakot kapta, típusra szűrt, vagy nincs végiglapozva: ez hiba, a futás megáll (a következő pótolja), részleges fájl nem készül.
+- Egy futás az utolsó 21 napot kéri; az első, a heti (7 naponta) és az új számlát találó futás mindent a `LIGHTYEAR_SINCE` (alap 2026-01-01) naptól. A tevékenységeket kulcs szerint
+  fésüli össze (`src/lib/lightyearRemote.ts` `mergeActivities`): az állapot és az összeg nincs a kulcsban, így a függőből teljesült tétel felülírja az eltárolt változatot.
+- A fájl nem tartalmaz árat vagy értéket (azok percenként változnának): csak akkor íródik, ha valami történt. Sérült vagy újabb verziójú fájlt nem ír felül, a futás hibás.
+- A fájl az egyenlegtörténetet is tartalmazza (`history`: számlánként `[nap, érték]`, a Lightyear zárónapi értéke). Egy futás legfeljebb 60 napot kér (30 napos ablakokban),
+  tehát az első futások visszafelé töltik ki; utána naponta egy nap. Ez best-effort: a hibás ablak nem buktatja a futást.
+- **Átállás (CSV helyett): kivágás + hozzáadás, NEM csere.** A szinkron nem ismer tranzakció-tombstone-t, és a helyi példány nyer az egyesítésben, ezért a már meglévő tételeket
+  nem írjuk át és nem töröljük (egy másik eszköz visszahozná). Az `Account.lightyearId` + `lightyearFrom` (határidő) bekapcsolása után a határ utáni tevékenységek jönnek az API-ból
+  (`src/lib/lightyearMap.ts` `planFeed`, determinisztikus id-kkel, így az app, a bot és minden eszköz ugyanazt építi). A bekapcsolást az Import oldali panel (`LightyearPanel`)
+  csak zöld ellenőrzéssel engedi (`verifyAccount`: darabszám, készpénz, hézag nélküli párosítás), mentés-letöltés után. Átállt számlára a CSV-import kimarad (`excludeSwitched`).
+- Az app (`useLightyearFeed`, 10 perc) és a bot (`data.ts` `applyLightyearFeed`, 30 perces gyorsítótár) ugyanazzal a `planFeed`-del veszi be.
+- **Egyeztetés**: a job feltöltés után összeveti a papírok darabszámát és a készpénzt (`reconcile.ts`); Telegram-üzenet csak ha az azonos eltérés két egymást követő futásban is megvan, naponta legfeljebb egy.
+- **Díj-kimutatás**: `src/lib/fees.ts` + a panel „Díjak” kártyája (évente, típusonként, a nap árfolyamán Ft-ban).
+
 ## Telegram-beszélgetés a portfólióról (szabad szöveg)
 - Minden nem-parancs üzenet (`tg-hub.app.json` `freeText: true`) kérdés az AI-nak, a my-claude-hubon át (Opus, WebSearch/WebFetch; modell: `CHAT_MODEL`).
   Kivétel: a `/maradek` utáni várt összeg (`expectText`). `/uj` új beszélgetést kezd.
