@@ -51,8 +51,17 @@ export function repoStore(repo: string, token: () => string): NewsStore {
     read: async (path) => (await getRepoFile(config(), path))?.text ?? null,
     write: async (path, text, message) => {
       const c = config();
-      const sha = (await getRepoFile(c, path))?.sha;
-      await putRepoFile(c, path, text, message, sha);
+      // Another job may commit between the sha lookup and the PUT (409): look it up again.
+      for (let i = 1; ; i++) {
+        try {
+          const sha = (await getRepoFile(c, path))?.sha;
+          await putRepoFile(c, path, text, message, sha);
+          return;
+        } catch (e) {
+          if (i < 4 && /HTTP 409/.test(String((e as Error)?.message))) continue;
+          throw e;
+        }
+      }
     },
   };
 }

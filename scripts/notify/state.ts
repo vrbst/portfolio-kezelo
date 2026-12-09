@@ -165,6 +165,23 @@ export function loadState(file: string): State {
 }
 
 /**
+ * On Windows a rename onto a file another process has open (the bot, an
+ * antivirus scan) fails with EPERM/EBUSY for a moment: try again briefly.
+ */
+function renameWithRetry(from: string, to: string): void {
+  for (let i = 1; ; i++) {
+    try {
+      renameSync(from, to);
+      return;
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      if (i >= 8 || (code !== "EPERM" && code !== "EBUSY" && code !== "EACCES")) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50 * i);
+    }
+  }
+}
+
+/**
  * Read–modify–write. The tick (a job) and /maradek (a command) run in
  * separate processes and may overlap: each re-reads the file right before
  * writing and changes only its own fields. The write is atomic, so a process
@@ -175,6 +192,6 @@ export function updateState(file: string, change: (current: State) => State): St
   mkdirSync(dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   writeFileSync(tmp, JSON.stringify(next, null, 2));
-  renameSync(tmp, file);
+  renameWithRetry(tmp, file);
   return next;
 }
