@@ -19,15 +19,22 @@ export function githubStore(config: SyncConfig): RemoteStore {
       }
     },
     write: async (path, text, message, expectedVersion) => {
-      try {
-        // Unconditional overwrite needs the current sha; null = create only.
-        const sha =
-          expectedVersion === undefined
-            ? (await getRepoFile(config, path))?.sha
-            : (expectedVersion ?? undefined);
-        return await putRepoFile(config, path, text, message, sha);
-      } catch (e) {
-        throw asRemoteError(e);
+      // Unconditional overwrite (undefined): another job may commit between
+      // our sha lookup and the PUT (409), so look the sha up again, a few times.
+      const attempts = expectedVersion === undefined ? 4 : 1;
+      for (let i = 1; ; i++) {
+        try {
+          // Unconditional overwrite needs the current sha; null = create only.
+          const sha =
+            expectedVersion === undefined
+              ? (await getRepoFile(config, path))?.sha
+              : (expectedVersion ?? undefined);
+          return await putRepoFile(config, path, text, message, sha);
+        } catch (e) {
+          const err = asRemoteError(e);
+          if (err instanceof RemoteConflictError && i < attempts) continue;
+          throw err;
+        }
       }
     },
   };

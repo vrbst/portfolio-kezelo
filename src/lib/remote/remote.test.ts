@@ -40,6 +40,26 @@ describe("githubStore", () => {
     expect(bodies.map((b) => (b as { sha?: string }).sha)).toEqual(["given", "cur", undefined]);
   });
 
+  it("unconditional write retries when another job changed the file in between", async () => {
+    let puts = 0;
+    let gets = 0;
+    vi.stubGlobal("fetch", async (_u: string, init?: RequestInit) => {
+      if (init?.method === "PUT") {
+        puts++;
+        return puts < 3 ? new Response("stale", { status: 409 }) : Response.json({ content: { sha: "n" } });
+      }
+      gets++;
+      return Response.json({ content: b64("x"), sha: "cur" + gets });
+    });
+    const s = githubStore(config);
+    expect(await s.write("x", "t", "m")).toBe("n");
+    expect(puts).toBe(3);
+    // A conditional write must still surface the conflict (the caller merges).
+    puts = 0;
+    await expect(s.write("x", "t", "m", "old")).rejects.toBeInstanceOf(RemoteConflictError);
+    expect(puts).toBe(1);
+  });
+
   it("409 / 422-sha are conflicts, 401 is an auth error, others pass through", async () => {
     const failWith = (status: number, text = "") =>
       vi.stubGlobal("fetch", async (_u: string, init?: RequestInit) =>
