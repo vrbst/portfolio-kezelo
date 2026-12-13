@@ -125,7 +125,7 @@
 
 ## MCP: célok és Államkincstár a Claude-nak (csak olvasó)
 - **Tudatos kivétel (a tulajdonos döntése, 2026-12-08):** a `mcp.app.json` / `scripts/mcp/server.ts` csak olvasó MCP-szervere modellnek ad ki adatot. A közös `mcp-hub`-on át a claude.ai-ra és a telefonra is eljut.
-  Adatkör, **csak ennyi**: a megtakarítási célok (`goals`), a rögzített célok (`dca_goals`), az Államkincstár-pozíciók és ütemezésük (`treasury_holdings`, `treasury_summary`). Csak olvasás; részletek: `docs/MCP.md`.
+  Adatkör, **csak ennyi**: a megtakarítási célok (`goals`; 2026-12-13 óta a hozzárendelt eszközök neve és típusa, a félretett és lejáratból álló készpénz összege, a beszámított kuponok és az e havi állapot is), a rögzített célok (`dca_goals`), az Államkincstár-pozíciók és ütemezésük (`treasury_holdings`, `treasury_summary`). Csak olvasás; részletek: `docs/MCP.md`.
 - **Soha nem mehet ki:** számlaszám (`externalRef`), számlanév, számla- és tranzakcióazonosító, `raw` / `reference`, tartalék-jegyzet (`reserves[].note`), `couponIds`, a Lightyear / bróker tételei, a PocketPilotból jövő pénzáramlás, bármilyen token. A visszapótlás (`refill`) sincs benne.
 - Az eszközök mezőnként építik a kimenetet (nincs app-objektum szétterítve), a szövegek tisztítottak és ≤ 80 karakteresek; a `scripts/mcp/mcp.test.ts` tiltott kulcs- és értéklistával ellenőrzi. Új mező csak ennek a szakasznak a frissítésével és tesztelt kivétellel kerülhet be.
 - Az adatot a bot betöltője adja (`loadSnapshot` + nyilvános ár-/kötvényfájlok + `buildContext`), 5 perces memóriabeli gyorsítótárral; nem ír semmit, nem hív hubot, Yahoo-t, PocketPilotot vagy Lightyear-feedet.

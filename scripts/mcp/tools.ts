@@ -11,7 +11,7 @@
 import type { Context } from "../notify/data";
 import { formatMoney } from "../../src/lib/format";
 import { PERIOD_LABEL } from "../../src/lib/goals";
-import { maturityDay } from "../../src/lib/savings";
+import { maturityDay, savingsMonthStates } from "../../src/lib/savings";
 import { BOND_TYPES, currentRate, futureBondCashflows, nextCouponDate } from "../../src/lib/bonds";
 import { toLocalDay, txDay } from "../../src/lib/day";
 
@@ -51,7 +51,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "goals",
     description:
-      "The active savings goals: name, target amount and date, progress today (value of the assigned instruments), the projected value on the target date, the shortfall and this month's needed saving. Amounts are whole HUF, each with a formatted text. Percentages are 0-100.",
+      "The active savings goals: name, target amount and date, the assigned instruments and cash, progress today, the projected value on the target date and the shortfall. thisMonth: the current pay-day month's quota (fixed for the month), what is already saved in it, what is still left and whether it is done. nextMonthsMonthlyHuf: the monthly saving needed in the months after this one, this month's saving already counted. When asked how much to save per month, answer with nextMonthsMonthlyHuf once thisMonth.done, and do not present thisMonth.quotaHuf as still due. Amounts are whole HUF, each with a formatted text. Percentages are 0-100.",
     inputSchema: NO_ARGS,
     annotations: { readOnlyHint: true },
   },
@@ -98,10 +98,26 @@ function checkArgs(args: unknown, allowed: string[]): Record<string, unknown> {
 }
 
 function goals(ctx: Context) {
+  const months = new Map(
+    savingsMonthStates(
+      ctx.savings.map((p) => p.goal),
+      ctx.summary.accounts.map((a) => a.account),
+      ctx.transactions,
+      ctx.instMap,
+      ctx.prices,
+      ctx.fx,
+      ctx.at,
+    ).map((s) => [s.goalId, s]),
+  );
   return {
     asOf: toLocalDay(ctx.at.getTime()),
     currency: "HUF",
-    goals: ctx.savings.map((p) => ({
+    goals: ctx.savings.map((p) => {
+      const s = months.get(p.goal.id);
+      const remaining = s?.planHuf ?? 0;
+      const coupon = Math.max(0, (s?.missingHuf ?? 0) - remaining);
+      const next = p.reached ? 0 : p.plannedMonthlyHuf;
+      return {
       name: sanitizeText(p.goal.name),
       targetHuf: huf(p.targetHuf),
       targetHufText: money(p.targetHuf),
@@ -115,10 +131,36 @@ function goals(ctx: Context) {
       projectedPct: pct(p.projectedPct),
       gapHuf: huf(p.gapHuf),
       gapHufText: money(p.gapHuf),
-      monthlyNeededHuf: huf(p.monthlyNeededHuf),
-      monthlyNeededHufText: money(p.monthlyNeededHuf),
       reached: p.reached,
-    })),
+      assignedInstruments: p.goal.instrumentKeys.flatMap((key) => {
+        const inst = ctx.instMap.get(key);
+        return inst ? [{ name: sanitizeText(inst.name), type: inst.type }] : [];
+      }),
+      includesAllFreeCoupons: p.goal.includeCoupons === true,
+      couponsCountedHuf: huf(p.couponsHuf),
+      couponsCountedHufText: money(p.couponsHuf),
+      setAsideCashHuf: huf(p.reservedHuf),
+      setAsideCashHufText: money(p.reservedHuf),
+      maturedCashHuf: huf(p.autoCashHuf),
+      maturedCashHufText: money(p.autoCashHuf),
+      monthsLeft: p.monthsLeft,
+      savingStartsOn: p.savingStartsOn ?? null,
+      thisMonth: {
+        label: sanitizeText(s?.monthLabel),
+        quotaHuf: huf(p.reached ? 0 : p.monthlyNeededHuf),
+        quotaHufText: money(p.reached ? 0 : p.monthlyNeededHuf),
+        savedHuf: huf(s?.boughtHuf),
+        savedHufText: money(s?.boughtHuf),
+        remainingHuf: huf(remaining),
+        remainingHufText: money(remaining),
+        couponToReinvestHuf: huf(coupon),
+        couponToReinvestHufText: money(coupon),
+        done: s?.done ?? true,
+      },
+      nextMonthsMonthlyHuf: huf(next),
+      nextMonthsMonthlyHufText: money(next),
+      };
+    }),
   };
 }
 

@@ -7,7 +7,7 @@ import { TOOLS, ToolError, runTool } from "./tools";
 
 const SUPPORTED = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const INSTRUCTIONS =
-  'Read-only access to the user\'s portfolio: savings goals ("goals"), recurring investment goals ("dca_goals") and the Hungarian State Treasury (Államkincstár) positions ("treasury_holdings", "treasury_summary"). Amounts are whole HUF numbers, each with a formatted *Text field; percentages are 0-100; days are local calendar days (YYYY-MM-DD, Europe/Budapest). NOT available: Lightyear / broker items, the cash flow, account numbers and ids.';
+  'Read-only access to the user\'s portfolio: savings goals ("goals", with their assigned instruments and this month\'s state), recurring investment goals ("dca_goals") and the Hungarian State Treasury (Államkincstár) positions ("treasury_holdings", "treasury_summary"). Amounts are whole HUF numbers, each with a formatted *Text field; percentages are 0-100; days are local calendar days (YYYY-MM-DD, Europe/Budapest). NOT available: Lightyear / broker items, the cash flow, account numbers and ids.';
 
 export interface Deps {
   /** The portfolio picture (cached by the caller). */
