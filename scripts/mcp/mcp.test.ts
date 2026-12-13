@@ -55,10 +55,38 @@ describe("tools on the invented portfolio", () => {
     expect(baba.daysLeft).toBe(66);
     expect(typeof baba.progressPct).toBe("number");
     expect(typeof baba.reached).toBe("boolean");
-    for (const k of ["assignedValueHuf", "projectedHuf", "gapHuf", "monthlyNeededHuf"]) {
+    for (const k of ["assignedValueHuf", "projectedHuf", "gapHuf", "nextMonthsMonthlyHuf"]) {
       expect(Number.isInteger(baba[k])).toBe(true);
       expect(typeof baba[`${k}Text`]).toBe("string");
     }
+  });
+
+  it("goals: what is assigned to the goal and what counts towards it", () => {
+    const baba = call("goals").goals.find((g: any) => g.name === "Babakocsi");
+    const dkj = fixtureSnapshot().instruments.find((i) => i.key === fixtureSnapshot().prefs!.savings!.value[0].instrumentKeys[0])!;
+    expect(baba.assignedInstruments).toEqual([{ name: dkj.name, type: "tbill" }]);
+    expect(baba.includesAllFreeCoupons).toBe(true);
+    expect(baba.setAsideCashHuf).toBe(100_000);
+    for (const k of ["maturedCashHuf", "couponsCountedHuf"]) expect(Number.isInteger(baba[k])).toBe(true);
+  });
+
+  it("goals: money saved this month lowers what is left and the coming months, not the month's quota", () => {
+    const at = (tweak?: Parameters<typeof contextAt>[1]) =>
+      (runTool("goals", {}, contextAt([2026, 10, 15, 10, 0], tweak)) as any).goals.find((g: any) => g.name === "Autó");
+    const before = at();
+    expect(before.thisMonth.savedHuf).toBe(0);
+    expect(before.thisMonth.remainingHuf).toBe(before.thisMonth.quotaHuf);
+    expect(before.thisMonth.done).toBe(false);
+    const saved = before.thisMonth.quotaHuf + 100_000;
+    const after = at((s) => {
+      s.prefs!.savings!.value[1].reserves = [{ id: "r2", amountHuf: saved, date: "2026-10-10" }];
+    });
+    expect(after.thisMonth.quotaHuf).toBe(before.thisMonth.quotaHuf);
+    expect(after.thisMonth.savedHuf).toBe(saved);
+    expect(after.thisMonth.savedHufText).toMatch(/Ft/);
+    expect(after.thisMonth.remainingHuf).toBe(0);
+    expect(after.thisMonth.done).toBe(true);
+    expect(after.nextMonthsMonthlyHuf).toBeLessThan(before.nextMonthsMonthlyHuf);
   });
 
   it("dca_goals: the recurring goals from computeGoalProgress", () => {

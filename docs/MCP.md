@@ -7,7 +7,7 @@ HTTP, OAuth, tunnel itt nincs: az a hub dolga. Adatkör és tiltások: a `CLAUDE
 ## Eszközök (mind `readOnlyHint: true`)
 | Eszköz | Mit ad |
 |---|---|
-| `goals` | az aktív megtakarítási célok: név, célösszeg, határidő, hátralévő nap, jelenlegi érték, várható érték a határidőn, hiány, havi szükséges összeg, haladás (0–100 %) |
+| `goals` | az aktív megtakarítási célok: név, célösszeg, határidő, hátralévő nap, jelenlegi érték, várható érték a határidőn, hiány, haladás (0–100 %); a hozzárendelt eszközök (név, típus), „minden szabad kupon”, beszámított kupon, félretett és lejáratból álló készpénz; `thisMonth` (e havi keret, félretéve, hátravan, újrabefektetendő kupon, teljesült-e) és `nextMonthsMonthlyHuf` (a következő hónapok havi összege) |
 | `dca_goals` | a rögzített, periodikus célok (`computeGoalProgress`): időszak, cél, befektetett, hátralévő, teljesült-e, e havi rész |
 | `treasury_holdings` | az Államkincstár-pozíciók: sorozat, típus, névérték, első/utolsó vétel napja, lejárat, kamat, kamatfizetés gyakorisága, következő kamatfizetés, befektetett, érték, ma visszaváltva, nem realizált nyereség |
 | `treasury_summary` | típusonkénti összesítés + a kamatfizetések és lejáratok havi ütemezése (`months`: 1–24, alap 12) |
