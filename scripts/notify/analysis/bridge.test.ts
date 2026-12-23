@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { request, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { NightlyAnalysis } from "../../../src/lib/aiAnalysis";
@@ -228,10 +228,16 @@ describe("client", () => {
   });
 
   it("is unavailable when nothing listens", async () => {
-    // The client's URL is fixed (the real port); on a dev machine the real bridge may run.
-    const up = await bridgeAvailable();
-    expect(typeof up).toBe("boolean");
-    if (!up)
+    // The client's URL is fixed (the real port), and on a dev machine the real bridge listens there: never call it
+    // (a slow health answer once made this test start a real analysis).
+    vi.stubGlobal("fetch", async () => {
+      throw new TypeError("fetch failed");
+    });
+    try {
+      expect(await bridgeAvailable()).toBe(false);
       await expect(runBridgeAnalysis()).rejects.toThrow(/helyi hidat/);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
