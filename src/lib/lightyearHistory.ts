@@ -10,7 +10,7 @@ export interface HistoryDiff {
   date: string;
   app: number;
   lightyear: number;
-  /** (app − lightyear) / lightyear. */
+  /** (app − lightyear) / lightyear; Infinity when only the app holds something. */
   pct: number;
 }
 
@@ -41,6 +41,15 @@ export function lastingDifference(c: HistoryComparison, today: string): number {
   return c.streak >= LASTING_DAYS && !!c.last && c.last >= addDaysIso(today, -RECENT_DAYS) ? c.streak : 0;
 }
 
+/**
+ * (app − lightyear) / lightyear; Infinity when only the app holds something (a
+ * sale is missing there), undefined when neither does: nothing to compare.
+ */
+function difference(app: number, ly: number): number | undefined {
+  if (Math.abs(ly) > 1) return (app - ly) / ly;
+  return Math.abs(app) > EMPTY_HUF ? Infinity : undefined;
+}
+
 export function compareHistory(app: ValuePoint[], lightyear: [string, number][], tolerance = 0.01): HistoryComparison {
   const byDay = new Map(app.map((p) => [p.date, p.value]));
   let compared = 0;
@@ -49,25 +58,22 @@ export function compareHistory(app: ValuePoint[], lightyear: [string, number][],
   const off: HistoryDiff[] = [];
   for (const [date, ly] of [...lightyear].sort(([x], [y]) => (x < y ? -1 : 1))) {
     const a = byDay.get(date);
-    // A day Lightyear held (almost) nothing has no meaningful percentage.
-    if (a === undefined || !(Math.abs(ly) > 1)) {
-      if (a === undefined) continue;
-      // Emptied in Lightyear: the app agrees if it holds (almost) nothing too; else a sale is missing there.
-      if (Math.abs(a) > EMPTY_HUF) {
-        streak++;
-        last = date;
-      } else streak = 0;
+    if (a === undefined) continue;
+    const pct = difference(a, ly);
+    if (pct === undefined) {
+      // Empty on both sides: they agree.
+      streak = 0;
       continue;
     }
     compared++;
     last = date;
-    const pct = (a - ly) / ly;
     if (Math.abs(pct) > tolerance) {
       off.push({ date, app: a, lightyear: ly, pct });
       streak++;
     } else streak = 0;
   }
-  off.sort((x, y) => Math.abs(y.pct) - Math.abs(x.pct));
+  // (Two infinite ones: the later day first.)
+  off.sort((x, y) => (Math.abs(x.pct) === Math.abs(y.pct) ? (x.date < y.date ? 1 : -1) : Math.abs(y.pct) - Math.abs(x.pct)));
   return { compared, off, streak, ...(last ? { last } : {}) };
 }
 
@@ -87,7 +93,7 @@ export function historyChartData(app: ValuePoint[], lightyear: [string, number][
   const byDay = new Map(app.map((p) => [p.date, p.value]));
   return lightyear.map(([date, ly]) => {
     const a = byDay.get(date);
-    const off = a !== undefined && Math.abs(ly) > 1 && Math.abs((a - ly) / ly) > tolerance;
+    const off = a !== undefined && Math.abs(difference(a, ly) ?? 0) > tolerance;
     return { date, ts: localDayMs(date), lightyear: ly, ...(a !== undefined ? { app: a } : {}), off };
   });
 }
