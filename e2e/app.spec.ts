@@ -675,12 +675,14 @@ test.describe("holdings: one table everywhere, details in a sheet", () => {
     // A slice's legend row lists what it is made of: on hover (desktop) or tap (touch).
     const point = async (name: string) => {
       const row = donut.getByText(name, { exact: true });
-      if (await main.getByRole("tab", { name: "Allokáció" }).count()) await row.click();
+      if (await main.getByRole("tab", { name: "Allokáció" }).count()) await row.tap();
       else await row.hover();
     };
     await point("Állampapír");
     await expect(detail).toContainText("Állampapír");
-    await donut.getByRole("button", { name: "Szektor" }).click();
+    const sector = donut.getByRole("button", { name: "Szektor" });
+    if (await main.getByRole("tab", { name: "Allokáció" }).count()) await sector.tap();
+    else await sector.click();
     await expect(donut).toContainText("Technológia");
     await expect(donut).toContainText("alapján");
     await point("Technológia");
