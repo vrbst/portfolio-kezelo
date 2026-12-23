@@ -7,6 +7,7 @@ import {
   holdCashAdvice,
   reservedCashByAccount,
   savingsGoalAlerts,
+  savingsMonthStates,
   savingsMonthlyStatus,
   suitableForGoalBuy,
   type SavingsGoal,
@@ -555,5 +556,51 @@ describe("closed goals", () => {
     };
     const closed: SavingsGoal = { ...open, id: "b", name: "Lezárt", closedAt: "2026-10-27" };
     expect(activeGoals([closed, open]).map((g) => g.id)).toEqual(["a"]);
+  });
+});
+
+describe("money taken out of the goal", () => {
+  // Three saving months left (Sep, and the Sep / Oct pay days); 400 000 face in the goal, target 1 000 000.
+  const goal: SavingsGoal = { ...GOAL, includeCoupons: false, couponIds: undefined, saveFrom: undefined, targetHuf: 1_000_000, reserves: [] };
+  const now = at("2026-09-15");
+  const trade = (id: string, type: "buy" | "sell", date: string, face: number) =>
+    tx({ id, date, type, instrumentKey: DKJ.key, quantity: face, grossAmount: face, netAmount: type === "buy" ? -face : face });
+  const progress = (extra: Transaction[]) => computeSavingsProgress([goal], [ACC], [...BASE_TXS, ...extra], instruments, new Map(), {}, now)[0];
+  const state = (extra: Transaction[]) => savingsMonthStates([goal], [ACC], [...BASE_TXS, ...extra], instruments, new Map(), {}, now)[0];
+  /** What the shown figures add up to must be what is missing. */
+  const planned = (extra: Transaction[]) => state(extra).planHuf + (progress(extra).monthsLeft - 1) * progress(extra).plannedMonthlyHuf;
+
+  it("raises the monthly saving: the remaining months share the whole gap", () => {
+    const before = progress([]);
+    const sale = [trade("s", "sell", "2026-09-10", 210_000)];
+    const after = progress(sale);
+    expect(after.gapHuf).toBeCloseTo(before.gapHuf + 210_000);
+    expect(after.monthlyNeededHuf).toBeCloseTo(after.gapHuf / after.monthsLeft);
+    expect(after.plannedMonthlyHuf).toBeCloseTo(after.gapHuf / after.monthsLeft);
+    expect(after.thisMonthNetHuf).toBe(0);
+    expect(planned(sale)).toBeCloseTo(after.gapHuf);
+  });
+
+  it("saving after the withdrawal counts against the raised quota, which stays put", () => {
+    const sale = trade("s", "sell", "2026-09-10", 210_000);
+    const quota = progress([sale]).monthlyNeededHuf;
+    const both = [sale, trade("b", "buy", "2026-09-12", 100_000)];
+    expect(progress(both).monthlyNeededHuf).toBeCloseTo(quota);
+    expect(state(both).planHuf).toBeCloseTo(quota - 100_000);
+    expect(planned(both)).toBeCloseTo(progress(both).gapHuf);
+  });
+
+  it("selling back part of this month's buy only lowers what was saved", () => {
+    const quota = progress([]).monthlyNeededHuf;
+    const both = [trade("b", "buy", "2026-09-08", 100_000), trade("s", "sell", "2026-09-10", 40_000)];
+    expect(progress(both).monthlyNeededHuf).toBeCloseTo(quota);
+    expect(progress(both).thisMonthNetHuf).toBeCloseTo(60_000);
+    expect(planned(both)).toBeCloseTo(progress(both).gapHuf);
+  });
+
+  it("a swap on one day changes nothing", () => {
+    const swap = [trade("s", "sell", "2026-09-10", 200_000), trade("b", "buy", "2026-09-10", 200_000)];
+    expect(progress(swap).monthlyNeededHuf).toBeCloseTo(progress([]).monthlyNeededHuf);
+    expect(progress(swap).thisMonthNetHuf).toBe(0);
   });
 });

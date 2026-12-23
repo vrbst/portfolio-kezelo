@@ -276,10 +276,10 @@ export interface SavingsProgress {
   daysLeft: number;
   /**
    * This month's quota: the gap as it stood at the START of the current
-   * effective month (this month's buys/sells into the goal left out), spread
-   * over monthsLeft. Stable through the month — buying doesn't shrink it to
-   * the future months' figure, and selling doesn't hide the shortfall (the
-   * monthly status nets buys and sells against it).
+   * effective month (this month's buys into the goal left out), spread over
+   * monthsLeft. Stable through the month — buying doesn't shrink it to the
+   * future months' figure. Money taken out of the goal (sold beyond this
+   * month's buys) raises it: the remaining months share that gap too.
    */
   monthlyNeededHuf: number;
   /**
@@ -298,9 +298,9 @@ export interface SavingsProgress {
    */
   couponRoomHuf: number;
   /**
-   * NET HUF put into the goal this effective month (buys − sells of its
-   * instruments) — what already counts against this month's quota. 0 for
-   * goals without assigned instruments.
+   * HUF put into the goal this effective month (buys less what was sold back of
+   * them, plus cash set aside) — what already counts against this month's
+   * quota. Never negative: a withdrawal raises the quota instead (monthFlow).
    */
   thisMonthNetHuf: number;
   /** Cash set aside by hand that counts today (see SavingsGoal.reserves). */
@@ -334,8 +334,9 @@ export interface SavingsMonthlyStatus {
   /** Human label of the current effective month (e.g. "2026. július"). */
   monthLabel: string;
   /**
-   * NET HUF put into the goal this effective month: buys minus sells of the
-   * assigned instruments (or the same type). Can be negative if more was sold.
+   * HUF put into the goal this effective month: buys of the assigned
+   * instruments (or the same type) less what was sold back of them, plus cash
+   * set aside. Never negative (see SavingsProgress.thisMonthNetHuf).
    */
   boughtHuf: number;
   /**
@@ -459,9 +460,8 @@ export function savingsMonthStates(
   const out: SavingsMonthlyStatus[] = [];
   for (const g of goals) {
     // Buys of the goal's instruments + cash set aside for it this month.
-    const boughtHuf =
-      netThisEffectiveMonth(g, transactions, instruments, fx, now) + reservedThisMonth(g, now);
     const p = progressByGoal.get(g.id);
+    const boughtHuf = p?.thisMonthNetHuf ?? 0;
     const baseNeededHuf = !p || p.reached ? 0 : Math.max(0, p.monthlyNeededHuf);
     // Coupons received THIS effective month — if the goal earmarks coupons
     // (includeCoupons), the user is expected to reinvest them into the goal's
@@ -729,29 +729,43 @@ function inEffectiveMonth(
 }
 
 /**
- * NET HUF put into a goal in the CURRENT effective month: buys minus sells of
- * its instruments (see goalTradeMatcher). A purchase that was partly sold back
- * in the same month only counts with what stayed in. 0 for goals with no
- * assigned instruments.
+ * What went into a goal in the CURRENT effective month, and what was taken out
+ * of the money it already had. Day by day (a swap of series on one day is
+ * neither): a sale first undoes the month's earlier buys, and only what it takes
+ * beyond them is a withdrawal. A withdrawal is not a negative saving: it raises
+ * the gap, which the remaining months share (see monthlyNeededHuf). Cash set
+ * aside by hand counts like a buy.
  */
-function netThisEffectiveMonth(
+function monthFlow(
   goal: SavingsGoal,
   txs: Transaction[],
   instruments: Map<string, Instrument>,
   fx: Record<string, number>,
   now: Date,
-): number {
-  if (goal.instrumentKeys.length === 0) return 0;
+): { savedHuf: number; withdrawnHuf: number } {
+  const byDay = new Map<string, number>();
+  const add = (day: string, huf: number) => byDay.set(day, (byDay.get(day) ?? 0) + huf);
   const eff = effectiveMonth(now);
-  const fxHistory = buildFxHistory(txs);
-  const isTrade = goalTradeMatcher(goal, instruments);
-  let sum = 0;
-  for (const t of txs) {
-    if (!isTrade(t) || !inEffectiveMonth(t, eff)) continue;
-    const huf = tradeHufAtCost(t, fxHistory, fx);
-    sum += t.type === "buy" ? huf : -huf;
+  if (goal.instrumentKeys.length > 0) {
+    const fxHistory = buildFxHistory(txs);
+    const isTrade = goalTradeMatcher(goal, instruments);
+    for (const t of txs) {
+      if (!isTrade(t) || !inEffectiveMonth(t, eff)) continue;
+      const huf = tradeHufAtCost(t, fxHistory, fx);
+      add(txDay(t.date), t.type === "buy" ? huf : -huf);
+    }
   }
-  return sum;
+  for (const r of reservesThisMonth(goal, now)) add(r.date, r.amountHuf);
+  let savedHuf = 0;
+  let withdrawnHuf = 0;
+  for (const [, huf] of [...byDay].sort(([x], [y]) => x.localeCompare(y))) {
+    savedHuf += huf;
+    if (savedHuf < 0) {
+      withdrawnHuf -= savedHuf;
+      savedHuf = 0;
+    }
+  }
+  return { savedHuf, withdrawnHuf };
 }
 
 function parseDateMs(iso: string): number {
@@ -887,12 +901,10 @@ function reservesOn(goal: SavingsGoal, day: string): CashReserve[] {
 const sumHuf = (rs: CashReserve[]) => rs.reduce((a, r) => a + r.amountHuf, 0);
 
 /** Of those, the ones set aside in the effective month of `now`. */
-function reservedThisMonth(goal: SavingsGoal, now: Date): number {
+function reservesThisMonth(goal: SavingsGoal, now: Date): CashReserve[] {
   const eff = effectiveMonth(now);
-  return sumHuf(
-    reservesOn(goal, toLocalDay(now.getTime())).filter((r) =>
-      inEffectiveMonth({ date: `${r.date}T12:00:00` } as Transaction, eff),
-    ),
+  return reservesOn(goal, toLocalDay(now.getTime())).filter((r) =>
+    inEffectiveMonth({ date: `${r.date}T12:00:00` } as Transaction, eff),
   );
 }
 
@@ -1089,7 +1101,7 @@ export function computeSavingsProgress(
     // …and the cash set aside by hand (this month's part counts as this
     // month's saving, like a buy — see assignedStart).
     const reservedHuf = sumHuf(reservesOn(goal, toLocalDay(nowMs)));
-    const reservedNowMonth = reservedThisMonth(goal, now);
+    const reservedNowMonth = sumHuf(reservesThisMonth(goal, now));
     const assignedValueHuf =
       assignedValue(summaryNow, future ? summaryAt(dateMs) : summaryNow, keys, targetMs) +
       cash.cashHuf +
@@ -1171,9 +1183,15 @@ export function computeSavingsProgress(
     const holdThisMonth = cash.coupons
       .filter((c) => inEffectiveMonth({ date: `${c.day}T12:00:00` } as Transaction, eff))
       .reduce((s, c) => s + c.huf, 0);
+    // Money taken out of the goal this month (more sold than bought) is a gap
+    // the remaining months have to fill, this one included: valued like the
+    // position itself (what is missing now, this month's savings left out).
+    const flow = monthFlow(goal, txs, instruments, fx, now);
+    const takenOutHuf =
+      flow.withdrawnHuf > 0 ? Math.max(0, assignedStart - (assignedValueHuf - flow.savedHuf)) : 0;
     const gapAtMonthStart = Math.max(
       0,
-      targetHuf - (assignedStart + couponsHuf + creditedThisMonth),
+      targetHuf - (assignedStart - takenOutHuf + couponsHuf + creditedThisMonth),
     );
     // Room for newly arrived coupons: the actual shortfall, this month's own
     // buys into the goal included (hold-window coupons being distributed
@@ -1193,7 +1211,7 @@ export function computeSavingsProgress(
       : monthsLeft > 0
         ? gapAtMonthStart / monthsLeft
         : gapHuf;
-    const thisMonthNetHuf = netThisEffectiveMonth(goal, txs, instruments, fx, now) + reservedNowMonth;
+    const thisMonthNetHuf = flow.savedHuf;
     // The months AFTER this one: what is still missing once this month's own
     // remainder is paid, over the later pay days. An overpaid month (or a part-
     // paid one) is thus reflected in the coming months' figure, while the
