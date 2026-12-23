@@ -573,6 +573,9 @@ export default function Dashboard() {
     </Card>
   );
 
+  // On a phone only a tap opens or closes a slice: its breakdown opens under the list and moves the page, so with the
+  // hover events a tap could close it again at once.
+  const toggleSlice = (i: number) => setActiveSlice((cur) => (cur === i ? null : i));
   const allocationCard = (
     <Card className="p-5">
       <div ref={allocCardRef} data-testid="alloc-donut" className="relative">
@@ -626,11 +629,9 @@ export default function Dashboard() {
               isAnimationActive={!reduceMotion}
               animationDuration={900}
               animationEasing="ease-out"
-              onMouseEnter={(_, i) => setActiveSlice(i)}
-              onMouseLeave={() => setActiveSlice(null)}
-              onClick={(_, i) =>
-                setActiveSlice((cur) => (cur === i ? null : i))
-              }
+              onMouseEnter={isMobile ? undefined : (_, i) => setActiveSlice(i)}
+              onMouseLeave={isMobile ? undefined : () => setActiveSlice(null)}
+              onClick={(_, i) => toggleSlice(i)}
             >
               {allocation.map((_, i) => (
                 <Cell
@@ -716,8 +717,9 @@ export default function Dashboard() {
             className={`flex cursor-default items-center gap-2 rounded-lg px-1 py-0.5 text-sm transition-colors ${
               activeSlice === i ? "bg-[var(--color-surface-2)]/60" : ""
             }`}
-            onMouseEnter={() => setActiveSlice(i)}
-            onMouseLeave={() => setActiveSlice(null)}
+            {...(isMobile
+              ? { onClick: () => toggleSlice(i) }
+              : { onMouseEnter: () => setActiveSlice(i), onMouseLeave: () => setActiveSlice(null) })}
           >
             <span
               className="h-2.5 w-2.5 rounded-full"
