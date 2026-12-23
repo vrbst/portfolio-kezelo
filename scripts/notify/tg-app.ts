@@ -13,6 +13,7 @@
 // What has been sent already lives in .notify/state.json (state.ts).
 
 import { execFile } from "node:child_process";
+import { rmSync } from "node:fs";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 import { NOTIFY_DIR, forHolding, loadEnv, newsGithubToken, type NotifyEnv } from "./env";
@@ -60,7 +61,8 @@ import { bypassesQuietHours, type Alert } from "../../src/lib/alerts";
 import { consolidatedHoldings } from "../../src/lib/portfolio";
 import { CASHFLOW_JOB, runCashflowJob, type CashflowJobDeps } from "./cashflow/job";
 import { runPocketPilotExport } from "./cashflow/pocketpilot";
-import { LIGHTYEAR_JOB, runLightyearJob, type LightyearJobDeps } from "./lightyear/job";
+import { LIGHTYEAR_JOB, runLightyearJob, type LightyearJobDeps, type LightyearRun } from "./lightyear/job";
+import { dropRequest, requestReply, saveOutcome, syncNow, syncReply, takeRequest, type ManualFiles } from "./lightyear/manual";
 import { LightyearFetchError } from "./lightyear/collect";
 import { fetchLightyear } from "./lightyear/fetch";
 import {
@@ -192,6 +194,8 @@ export interface Deps {
   cashflow?: () => CashflowJobDeps;
   /** The Lightyear connector's data → the sync repo (lightyear/). */
   lightyear?: () => LightyearJobDeps;
+  /** Runs started by hand (/lightyear, the app's button): the files they and the job meet in, and the bot's stale copy to drop. */
+  lightyearManual?: ManualFiles & { dropCache?: () => void };
   /** Called with each request before it is handled (run_id and job deadline of the AI calls). */
   bindRequest?: (req: HubRequest) => void;
   /** SVG → PNG for /chart (default: headless Chromium); a test seam. */
@@ -308,6 +312,11 @@ export function defaultDeps(): Deps {
         return { accounts: snap.accounts, transactions: snap.transactions, instruments: snap.instruments };
       },
     }),
+    lightyearManual: {
+      outcome: resolve(NOTIFY_DIR, "lightyear-outcome.json"),
+      request: resolve(NOTIFY_DIR, "lightyear-request.json"),
+      dropCache: () => rmSync(resolve(NOTIFY_DIR, "lightyear-cache.json"), { force: true }),
+    },
     runJob: hubRunJob,
     profile: () => loadProfile(),
     fundamentals: () => {
@@ -486,6 +495,7 @@ export async function handleRequest(req: HubRequest, deps: Deps): Promise<HubRes
       if (req.command === "hirkereses") return searchNews(deps);
       if (req.command === "assistant_view") return assistantView(deps);
       if (req.command === "uj") return chatReset(deps);
+      if (req.command === "lightyear") return lightyearAsk(deps);
       if (req.command === "bejelentesek") return followUps(deps);
       if (req.command === "riasztas") return priceAlerts(req.args, deps);
       if (req.command === "koltseg") return aiCost(deps);
@@ -1144,15 +1154,45 @@ async function cashflowJob(deps: Deps): Promise<HubResponse> {
 /** Job "lightyear-sync" (lightyear/job.ts): cash, holdings and activities → broker/lightyear.json of the sync repo; a message only when the app and Lightyear keep disagreeing. */
 async function lightyearJob(deps: Deps): Promise<HubResponse> {
   if (!deps.lightyear) return fail("A Lightyear-szinkron nincs beállítva.");
+  const manual = deps.lightyearManual;
+  const startedAt = new Date();
+  let run: LightyearRun;
   try {
-    const run = await runLightyearJob(deps.lightyear(), new Date());
-    if (run.error) return fail(run.error);
-    return { v: 1, messages: run.message ? [msg(esc(run.message))] : [] };
+    run = await runLightyearJob(deps.lightyear(), startedAt);
   } catch (e) {
     // A hole in the download is a failed run (the next one tries again), not a crash.
-    if (e instanceof LightyearFetchError) return fail(`Lightyear: ${e.message}`);
-    throw e;
+    if (!(e instanceof LightyearFetchError)) console.error((e as Error).stack ?? e);
+    run = { error: e instanceof LightyearFetchError ? `Lightyear: ${e.message}` : (e as Error).message };
   }
+  if (run.wrote) manual?.dropCache?.();
+  // Whoever asked for it gets an answer, also when nothing is new or the run failed.
+  const asked = manual ? takeRequest(manual, new Date()) : false;
+  if (manual) saveOutcome(manual, { startedAt: startedAt.toISOString(), ok: !run.error, ...(run.error ? { error: run.error } : {}), wrote: run.wrote === true });
+  const messages = [...(asked ? [msg(esc(syncReply(run)), true)] : []), ...(run.message ? [msg(esc(run.message))] : [])];
+  return run.error ? { ...fail(run.error), messages } : { v: 1, messages };
+}
+
+/** /lightyear: starts the sync now; the job (half a minute, the handler has 60 s) sends the result. */
+async function lightyearAsk(deps: Deps): Promise<HubResponse> {
+  if (!deps.lightyear || !deps.lightyearManual || !deps.runJob) return fail("A Lightyear-szinkron nincs beállítva.");
+  requestReply(deps.lightyearManual, new Date());
+  try {
+    const r = await deps.runJob(LIGHTYEAR_JOB);
+    return {
+      v: 1,
+      status: r === "started" ? "started" : "pending",
+      messages: [msg(r === "started" ? "🔄 Lekérem a Lightyear adatait… (kb. fél perc, küldöm)" : "🔄 Már fut egy Lightyear-szinkron, küldöm az eredményét.")],
+    };
+  } catch (e) {
+    dropRequest(deps.lightyearManual);
+    return fail((e as Error).message);
+  }
+}
+
+/** The app's "Frissítés most" button (through the bridge): runs the job in the scheduler and waits for its end. */
+export async function lightyearNow(deps: Deps): Promise<{ wrote: boolean }> {
+  if (!deps.lightyearManual || !deps.runJob) throw new Error("A Lightyear-szinkron nincs beállítva.");
+  return syncNow({ runJob: deps.runJob, files: deps.lightyearManual });
 }
 
 // ---- the nightly AI analysis --------------------------------------------

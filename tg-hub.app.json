@@ -87,6 +87,10 @@
       "description": "Árriasztások (pl. /riasztas VWCE 100 alatt, /riasztas EUR 400 felett, /riasztas NVDA 150 alatt)"
     },
     {
+      "name": "lightyear",
+      "description": "Lightyear-adatok frissítése most (pl. vásárlás után, kb. fél perc)"
+    },
+    {
       "name": "koltseg",
       "description": "AI-futások token- és $-felhasználása (7 és 30 nap)"
     },

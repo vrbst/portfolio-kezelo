@@ -113,6 +113,8 @@ async function ghFetch(
   init?: RequestInit,
 ): Promise<Response> {
   return fetch(`${API}${path}`, {
+    // GitHub lets the browser keep an answer for a minute: a file written meanwhile would come back old.
+    cache: "no-store",
     ...init,
     headers: {
       Authorization: `Bearer ${config.token}`,

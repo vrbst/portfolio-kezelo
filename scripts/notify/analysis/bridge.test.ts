@@ -87,6 +87,35 @@ describe("bridge", () => {
     expect((await first).status).toBe(200);
   });
 
+  it("the Lightyear sync: advertised only when there is one, header needed, one at a time, the error passed on", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let fail = false;
+    server = createBridge({
+      run: async () => ({ analysis }),
+      lightyear: async () => {
+        if (fail) throw new Error("Lightyear: hiányos");
+        await gate;
+        return { wrote: true };
+      },
+      origins: defaultOrigins(`${APP}/portfolio/`),
+    });
+    await new Promise<void>((ok) => server!.listen(0, "127.0.0.1", ok));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    expect(await (await fetch(`${base}/health`)).json()).toMatchObject({ lightyear: true });
+    expect((await fetch(`${base}/lightyear`, { method: "POST" })).status).toBe(403);
+    const post = () => fetch(`${base}/lightyear`, { method: "POST", headers: { "x-portfolio-bridge": "1" } });
+    const first = post();
+    await new Promise((r) => setTimeout(r, 50));
+    expect((await post()).status).toBe(409);
+    release();
+    expect(await (await first).json()).toEqual({ wrote: true });
+    fail = true;
+    const bad = await post();
+    expect(bad.status).toBe(502);
+    expect(await bad.json()).toMatchObject({ error: { message: "Lightyear: hiányos" } });
+  });
+
   it("maps hub errors to codes and short messages", () => {
     const quota = new QuotaExhaustedError("limit", "2026-11-10T06:00:00.000Z");
     expect(bridgeError(quota)).toMatchObject({

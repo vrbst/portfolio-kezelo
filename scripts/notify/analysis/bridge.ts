@@ -75,6 +75,8 @@ export interface BridgeOptions {
   run: () => Promise<AnalysisRun>;
   /** One chat answer (the hub call); absent: the bridge reports `chat: false` and the app shows no chat. */
   chat?: (req: ChatRequest) => Promise<string>;
+  /** The Lightyear sync, run now and waited for; absent: the bridge reports `lightyear: false` and the app shows no button. */
+  lightyear?: () => Promise<{ wrote: boolean }>;
   /** Web origins allowed to call the bridge (the deployed app, the dev servers). */
   origins: string[];
   port?: number;
@@ -129,6 +131,7 @@ export function bridgeError(e: unknown): { status: number; error: BridgeError } 
 export function createBridge(opts: BridgeOptions): Server {
   let running = false;
   let chatRunning = false;
+  let lightyearRunning = false;
   const port = () => (server.address() as { port: number } | null)?.port ?? opts.port ?? BRIDGE_PORT;
 
   const send = (res: ServerResponse, status: number, body: unknown, cors: Record<string, string>) => {
@@ -163,7 +166,7 @@ export function createBridge(opts: BridgeOptions): Server {
     }
 
     if (req.method === "GET" && url.pathname === "/health")
-      return send(res, 200, { ok: true, service: BRIDGE_SERVICE, running, chat: !!opts.chat }, cors);
+      return send(res, 200, { ok: true, service: BRIDGE_SERVICE, running, chat: !!opts.chat, lightyear: !!opts.lightyear }, cors);
 
     if (req.method === "POST" && url.pathname === "/chat" && opts.chat) {
       if (req.headers[BRIDGE_HEADER] !== "1")
@@ -188,6 +191,23 @@ export function createBridge(opts: BridgeOptions): Server {
         return send(res, b.status, { error: b.error }, cors);
       } finally {
         chatRunning = false;
+      }
+    }
+
+    if (req.method === "POST" && url.pathname === "/lightyear" && opts.lightyear) {
+      if (req.headers[BRIDGE_HEADER] !== "1")
+        return send(res, 403, { error: { code: "forbidden", message: "Hiányzó fejléc." } }, cors);
+      if (lightyearRunning)
+        return send(res, 409, { error: { code: "busy", message: "Már fut egy Lightyear-frissítés." } }, cors);
+      lightyearRunning = true;
+      try {
+        return send(res, 200, await opts.lightyear(), cors);
+      } catch (e) {
+        const message = e instanceof Error ? e.message : String(e);
+        console.error("bridge: lightyear failed:", message);
+        return send(res, 502, { error: { code: "lightyear_failed", message } }, cors);
+      } finally {
+        lightyearRunning = false;
       }
     }
 

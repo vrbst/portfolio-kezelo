@@ -71,7 +71,9 @@ describe("the Lightyear sync job", () => {
     await runLightyearJob(deps, at(12, 7, 8));
     held[ACC_TBSZ].unshift(buy("2026-12-07T10:00:00Z", { details: { side: "BUY", requestedQuantity: 3 } }));
     bal[ACC_TBSZ] = balances({ quantity: 13, cash: 6.4 });
-    expect(await runLightyearJob(deps, at(12, 7, 11))).toEqual({ wrote: true });
+    const run = await runLightyearJob(deps, at(12, 7, 11));
+    expect(run.wrote).toBe(true);
+    expect(run.fresh?.map((a) => a.time)).toEqual(["2026-12-07T10:00:00Z"]); // only the new one
     expect(windows.at(-1)).toEqual({ from: "2026-11-16", to: "2026-12-08" });
     expect(tbsz().activities).toHaveLength(4);
     // the March order is outside the window, and still there
@@ -184,6 +186,13 @@ describe("the Lightyear sync job", () => {
       transactions: [] as never[],
       instruments: [] as never[],
     });
+    it("runs by hand minutes apart are one check: no message until the difference has stood an hour", async () => {
+      deps.app = app;
+      const run = (minute: number) => runLightyearJob(deps, new Date(2026, 11, 7, 8, minute));
+      for (const minute of [0, 1, 30]) expect((await run(minute)).message, String(minute)).toBeUndefined();
+      expect((await run(61)).message).toContain("Lightyear-egyeztetés");
+    });
+
     it("no message at the first mismatch, one at the second, none again that day", async () => {
       deps.app = app;
       const first = await runLightyearJob(deps, at(12, 7, 8));

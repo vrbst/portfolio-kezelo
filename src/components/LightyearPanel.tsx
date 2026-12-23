@@ -1,9 +1,10 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { CheckCircle2, XCircle, RefreshCw } from "lucide-react";
 import { Amt, Badge, Card } from "./ui";
-import { usePortfolio } from "../lib/store";
+import { useAlertsReadiness, usePortfolio } from "../lib/store";
+import { bridgeStatus, runBridgeLightyear } from "../lib/aiBridge";
 import { downloadBackup } from "../lib/backup";
-import { applyLightyearFeed, useLightyearFile } from "../lib/lightyearFeed";
+import { applyLightyearFeed, readLightyearFeed, useLightyearFile } from "../lib/lightyearFeed";
 import { suggestAccountMap, verifyAccount } from "../lib/lightyearMap";
 import type { LyAccount, RemoteLightyearFile } from "../lib/lightyearRemote";
 import type { Account } from "../lib/model";
@@ -34,7 +35,8 @@ export function LightyearPanel() {
     <Card className="mb-6 p-5" id="lightyear-auto">
       <div className="mb-1 flex flex-wrap items-center gap-2">
         <h2 className="text-lg font-semibold">Lightyear: automatikus adat</h2>
-        {file && <Badge tone="brand">frissítve: {formatDateTime(file.generatedAt)}</Badge>}
+        {file && <Badge tone="brand">utolsó változás: {formatDateTime(file.generatedAt)}</Badge>}
+        <RefreshNow />
       </div>
       <p className="mb-4 text-sm text-[var(--color-muted)]">
         A Lightyear adatait a háttérben 3 óránként letölti a rendszer, így a kivonatot nem kell kézzel feltöltened. Az átváltás nem ír át semmit: a már importált tételek maradnak, az
@@ -50,6 +52,63 @@ export function LightyearPanel() {
       )}
       {file && <LightyearFees file={file} />}
     </Card>
+  );
+}
+
+/**
+ * Runs the sync job now, right after a purchase. Through the local bridge, so it
+ * is there only on the owner's PC (elsewhere: /lightyear in the Telegram bot).
+ */
+function RefreshNow() {
+  const target = usePortfolio((s) => s.syncTarget);
+  const ready = useAlertsReadiness() === "ready";
+  const [up, setUp] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    const probe = () =>
+      void bridgeStatus().then((st) => {
+        if (live) setUp(st?.lightyear === true);
+      });
+    probe();
+    window.addEventListener("focus", probe);
+    return () => {
+      live = false;
+      window.removeEventListener("focus", probe);
+    };
+  }, []);
+
+  if (!target || !ready || (!up && !busy)) return null;
+
+  async function refresh() {
+    if (!target) return;
+    setBusy(true);
+    setNote(null);
+    try {
+      await runBridgeLightyear();
+      const added = await readLightyearFeed(target.store);
+      setNote({ text: added ? `Kész: ${added} új tétel került be.` : "Kész: nincs új tétel." });
+    } catch (e) {
+      setNote({ text: e instanceof Error ? e.message : String(e), bad: true });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="ml-auto flex flex-wrap items-center gap-3">
+      {(busy || note) && (
+        <span role="status" className={`text-sm ${note?.bad ? "text-[var(--color-negative)]" : "text-[var(--color-muted)]"}`}>
+          {busy ? "Lekérem a Lightyear adatait, kb. fél perc…" : note?.text}
+        </span>
+      )}
+      <button className="btn-ghost flex items-center gap-2 text-sm" disabled={busy} onClick={() => void refresh()}>
+        <RefreshCw className={`h-4 w-4 ${busy ? "animate-spin" : ""}`} />
+        Frissítés most
+      </button>
+    </div>
   );
 }
 
