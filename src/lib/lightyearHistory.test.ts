@@ -48,7 +48,10 @@ describe("a lasting difference", () => {
     const value = (i: number, v: number) => (i < 5 ? v : 0);
     const ly = d.map((date, i): [string, number] => [date, value(i, 1000)]);
     expect(compareHistory(d.map((date, i) => pt(date, value(i, 1030))), ly).streak).toBe(0);
-    expect(compareHistory(d.map((date) => pt(date, 1030)), ly).streak).toBe(5);
+    // A sale the app does not know: the difference goes on, also long after.
+    const missing = compareHistory(d.map((date) => pt(date, 103_000)), ly.map(([date, v]) => [date, v * 100]));
+    expect(missing.streak).toBe(8);
+    expect(lastingDifference(missing, "2026-09-09")).toBe(8);
   });
   it("is worth a warning from five days on, and only while it is fresh", () => {
     const c = (n: number) => compareHistory(days(Array(n).fill(true)).map((date) => pt(date, 1030)), days(Array(n).fill(true)).map((date) => [date, 1000]));
