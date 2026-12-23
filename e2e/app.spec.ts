@@ -1486,6 +1486,51 @@ test.describe("leftovers of the removed Google sync", () => {
   });
 });
 
+test.describe("Lightyear refresh through the local bridge", () => {
+  const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-private-network": "true" };
+  const file = (generatedAt: string) => ({ version: 1, generatedAt, accounts: [{ id: "ly-1", name: "Teszt fő", currency: "HUF", cash: [], holdings: [], activities: [] }], instruments: {} });
+
+  async function setup(page: Page, health: object | null) {
+    const errors = await openSeeded(page, { sync: true });
+    const seen = { runs: 0, fail: false };
+    await page.route(/api\.github\.com\/repos\/teszt\/adat\/contents\//, (r) =>
+      new URL(r.request().url()).pathname.endsWith("/broker/lightyear.json")
+        ? r.fulfill({ json: { sha: "s", content: Buffer.from(JSON.stringify(file(seen.runs ? "2026-10-13T10:00:00.000Z" : "2026-10-02T10:00:00.000Z")), "utf8").toString("base64") } })
+        : r.fulfill({ status: 404, body: "" }),
+    );
+    await page.route("http://127.0.0.1:47811/**", (r) => {
+      if (!health) return r.abort();
+      if (new URL(r.request().url()).pathname === "/health") return r.fulfill({ json: { ok: true, service: "portfolio-ai-bridge", ...health }, headers: cors });
+      if (seen.fail) return r.fulfill({ status: 502, json: { error: { code: "lightyear_failed", message: "Lightyear: hiányos letöltés" } }, headers: cors });
+      seen.runs++;
+      return r.fulfill({ json: { wrote: true }, headers: cors });
+    });
+    await show(page, "/import");
+    await expect(page.locator("#lightyear-auto")).toContainText("utolsó változás");
+    return { errors, seen };
+  }
+
+  test("the button runs the sync and reads the fresh file at once; a failure says why", async ({ page }) => {
+    const { errors, seen } = await setup(page, { lightyear: true });
+    const panel = page.locator("#lightyear-auto");
+    await expect(panel).toContainText("okt. 2.");
+    const button = panel.getByRole("button", { name: "Frissítés most" });
+    await button.click();
+    await expect(panel.getByRole("status")).toHaveText("Kész: nincs új tétel.");
+    expect(seen.runs).toBe(1);
+    await expect(panel).toContainText("okt. 13.");
+    seen.fail = true;
+    await button.click();
+    await expect(panel.getByRole("status")).toHaveText("Lightyear: hiányos letöltés");
+    expect(errors).toEqual([]);
+  });
+
+  test("no button without a bridge that can do it", async ({ page }) => {
+    await setup(page, { chat: true });
+    await expect(page.getByRole("button", { name: "Frissítés most" })).toHaveCount(0);
+  });
+});
+
 test.describe("AI chat through the local bridge", () => {
   const BRIDGE = "http://127.0.0.1:47811";
   const cors = { "access-control-allow-origin": "*", "access-control-allow-private-network": "true" };

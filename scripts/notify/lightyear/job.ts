@@ -14,12 +14,15 @@ import { dirname } from "node:path";
 import { addDaysIso, toLocalDay, utcDay } from "../../../src/lib/day";
 import {
   REMOTE_LIGHTYEAR_PATH,
+  activityKeys,
   buildRemoteLightyear,
   mergeActivities,
   mergeHistory,
   parseRemoteLightyear,
   sameLightyear,
   type LyAccount,
+  type LyActivity,
+  type LyInstrument,
   type RemoteLightyearFile,
 } from "../../../src/lib/lightyearRemote";
 import type { NewsStore } from "../news/job";
@@ -33,6 +36,8 @@ export const FULL_EVERY_DAYS = 7;
 /** The daily values come in windows of this many days, this many days a run at most. */
 export const HISTORY_CHUNK_DAYS = 30;
 export const HISTORY_PER_RUN_DAYS = 60;
+/** A difference counts as "still there" only this long after it was last counted: runs by hand can follow each other in seconds. */
+export const MISMATCH_GAP_MS = 60 * 60_000;
 
 export interface LightyearJobDeps {
   fetch: (window: FetchWindow) => Promise<Fetched>;
@@ -50,7 +55,7 @@ interface JobState {
   /** Every account's daily values have been asked for up to this day (UTC). */
   historyThrough?: string;
   /** The difference seen at the last check: how many runs in a row, and the day it was told. */
-  mismatch?: { key: string; runs: number; told?: string };
+  mismatch?: { key: string; runs: number; told?: string; at?: string };
   /** Connector accounts the owner was told about (a new account the app has no account for). */
   announced?: string[];
   /** The year the January TBSZ reminder went out. */
@@ -63,6 +68,9 @@ export interface LightyearRun {
   message?: string;
   /** Whether the file changed (tests, logs). */
   wrote?: boolean;
+  /** The completed activities the stored file did not have (or not as completed) and the papers they name; absent on the very first run. */
+  fresh?: LyActivity[];
+  instruments?: Record<string, LyInstrument>;
 }
 
 function loadJobState(file: string): JobState {
@@ -87,6 +95,19 @@ export function mergeAccounts(stored: LyAccount[], fetched: LyAccount[]): LyAcco
     byId.set(f.id, have ? { ...f, activities: mergeActivities(have.activities, f.activities) } : { ...f, activities: mergeActivities([], f.activities) });
   }
   return [...byId.values()];
+}
+
+/** The completed activities of `next` that `stored` did not have as completed. */
+export function freshActivities(stored: LyAccount[], next: LyAccount[]): LyActivity[] {
+  const done = (list: LyActivity[]) => {
+    const keys = activityKeys(list);
+    return new Map(list.flatMap((a, i) => (a.state === "COMPLETE" ? [[keys[i], a] as const] : [])));
+  };
+  const byId = new Map(stored.map((a) => [a.id, a]));
+  return next.flatMap((a) => {
+    const had = done(byId.get(a.id)?.activities ?? []);
+    return [...done(a.activities)].filter(([k]) => !had.has(k)).map(([, x]) => x);
+  });
 }
 
 /**
@@ -167,9 +188,11 @@ export async function runLightyearJob(deps: LightyearJobDeps, now: Date): Promis
       if (!found.length) delete next.mismatch;
       else {
         const key = mismatchKey(found);
-        const runs = state.mismatch?.key === key ? state.mismatch.runs + 1 : 1;
-        const told = state.mismatch?.key === key ? state.mismatch.told : undefined;
-        next.mismatch = { key, runs, ...(told ? { told } : {}) };
+        const same = state.mismatch?.key === key ? state.mismatch : undefined;
+        const tooSoon = !!same?.at && now.getTime() - Date.parse(same.at) < MISMATCH_GAP_MS;
+        const runs = same ? same.runs + (tooSoon ? 0 : 1) : 1;
+        const told = same?.told;
+        next.mismatch = { key, runs, at: tooSoon ? same.at : now.toISOString(), ...(told ? { told } : {}) };
         // Twice in a row: a trade that is still being booked fades by itself. At most one message a day.
         if (runs >= 2 && told !== today) {
           messages.push(mismatchMessage(found));
@@ -182,5 +205,6 @@ export async function runLightyearJob(deps: LightyearJobDeps, now: Date): Promis
     }
   }
   saveJobState(deps.stateFile, next);
-  return { wrote, ...(messages.length ? { message: messages.join("\n\n") } : {}) };
+  const fresh = stored ? freshActivities(stored.accounts, file.accounts) : [];
+  return { wrote, ...(messages.length ? { message: messages.join("\n\n") } : {}), ...(fresh.length ? { fresh, instruments: file.instruments } : {}) };
 }

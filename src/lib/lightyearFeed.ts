@@ -42,7 +42,6 @@ export function useLightyearFile(): FeedState {
   );
 }
 
-/** Adds the activities of the switched-on accounts the app does not have yet. Returns how many. */
 /**
  * An account that appeared in the connector (a new TBSZ) gets its app account
  * here, switched on from the start. One that was deleted in the app stays deleted.
@@ -55,6 +54,7 @@ export async function createNewAccounts(file: RemoteLightyearFile): Promise<numb
   return fresh.length;
 }
 
+/** Adds the activities of the switched-on accounts the app does not have yet. Returns how many. */
 export async function applyLightyearFeed(file: RemoteLightyearFile): Promise<number> {
   await createNewAccounts(file);
   const s = usePortfolio.getState();
@@ -62,6 +62,23 @@ export async function applyLightyearFeed(file: RemoteLightyearFile): Promise<num
   if (!plan.transactions.length) return 0;
   const res = await s.importParsed({ ...emptyParsed("Lightyear (automatikus)"), transactions: plan.transactions, instruments: plan.instruments });
   return res.added;
+}
+
+/** Reads the file and applies it; returns how many transactions were added. Throws (and shows the error) on a failure. */
+export async function readLightyearFeed(store: { read(path: string): Promise<{ text: string } | null> }): Promise<number> {
+  try {
+    const stored = await store.read(REMOTE_LIGHTYEAR_PATH);
+    if (!stored) {
+      setState({ file: undefined, error: undefined, checkedAt: Date.now() });
+      return 0;
+    }
+    const file = parseRemoteLightyear(stored.text);
+    setState({ file, error: undefined, checkedAt: Date.now() });
+    return await applyLightyearFeed(file);
+  } catch (e) {
+    setState({ error: e instanceof Error ? e.message : String(e), checkedAt: Date.now() });
+    throw e;
+  }
 }
 
 /**
@@ -78,17 +95,9 @@ export function useLightyearFeed() {
       if (Date.now() - at < REFRESH_MS) return;
       at = Date.now();
       try {
-        const stored = await target.store.read(REMOTE_LIGHTYEAR_PATH);
-        if (!stored) {
-          setState({ file: undefined, error: undefined, checkedAt: Date.now() });
-          return;
-        }
-        const file = parseRemoteLightyear(stored.text);
-        setState({ file, error: undefined, checkedAt: Date.now() });
-        await applyLightyearFeed(file);
+        await readLightyearFeed(target.store);
       } catch (e) {
         at = 0;
-        setState({ error: e instanceof Error ? e.message : String(e), checkedAt: Date.now() });
         console.warn("Lightyear feed:", e);
       }
     };

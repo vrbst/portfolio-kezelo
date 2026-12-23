@@ -8,7 +8,7 @@ export const BRIDGE_URL = "http://127.0.0.1:47811";
 const SERVICE = "portfolio-ai-bridge";
 
 /** What the bridge reports, or null when it does not answer (fast: it is on this machine or not at all). */
-export async function bridgeStatus(signal?: AbortSignal): Promise<{ chat: boolean } | null> {
+export async function bridgeStatus(signal?: AbortSignal): Promise<{ chat: boolean; lightyear: boolean } | null> {
   try {
     const timeout = AbortSignal.timeout(1500);
     const r = await fetch(`${BRIDGE_URL}/health`, {
@@ -16,8 +16,8 @@ export async function bridgeStatus(signal?: AbortSignal): Promise<{ chat: boolea
       cache: "no-store",
     });
     if (!r.ok) return null;
-    const body = (await r.json()) as { service?: unknown; chat?: unknown };
-    return body.service === SERVICE ? { chat: body.chat === true } : null;
+    const body = (await r.json()) as { service?: unknown; chat?: unknown; lightyear?: unknown };
+    return body.service === SERVICE ? { chat: body.chat === true, lightyear: body.lightyear === true } : null;
   } catch {
     return null;
   }
@@ -56,6 +56,18 @@ export async function askBridgeChat(req: BridgeChatRequest, signal?: AbortSignal
   if (!r.ok || typeof body?.answer !== "string")
     throw new Error(body?.error?.message ?? `A híd hibát adott (${r.status}).`);
   return body.answer;
+}
+
+/** The Lightyear sync job, run now (about half a minute); resolves when the sync repo has the fresh file. */
+export async function runBridgeLightyear(): Promise<void> {
+  let r: Response;
+  try {
+    r = await fetch(`${BRIDGE_URL}/lightyear`, { method: "POST", headers: { "x-portfolio-bridge": "1" } });
+  } catch (e) {
+    throw new Error(`Nem érem el a helyi hidat (${(e as Error).message}). Indítsd el: npm run ai-bridge`, { cause: e });
+  }
+  const body = (await r.json().catch(() => null)) as { error?: { message?: string } } | null;
+  if (!r.ok) throw new Error(body?.error?.message ?? `A híd hibát adott (${r.status}).`);
 }
 
 export interface BridgeAnalysis {
