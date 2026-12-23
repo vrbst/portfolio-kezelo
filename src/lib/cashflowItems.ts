@@ -57,12 +57,15 @@ export function loadRemoteCashflowState(): RemoteCashflowState | null {
 
 /**
  * Take in the PocketPilot file, once per export (again if this device's items
- * were cleared meanwhile). True when it changed something here.
+ * were cleared meanwhile, or the stored months lack something of the file). True when it changed something here.
  */
 export async function importRemoteCashflow(remote: RemoteCashflow): Promise<boolean> {
   const last = loadRemoteCashflowState();
-  if (last?.generatedAt === remote.generatedAt && (await db.cashflowItems.count()) > 0) return false;
-  const plan = planRemoteCashflow(remote, loadCashflow(), loadCashflowSkips());
+  const stored = loadCashflow();
+  const plan = planRemoteCashflow(remote, stored, loadCashflowSkips());
+  // An older version of the app may have taken this very file and left out what it did not know yet.
+  const complete = JSON.stringify(plan.months) === JSON.stringify(stored);
+  if (last?.generatedAt === remote.generatedAt && complete && (await db.cashflowItems.count()) > 0) return false;
   saveBrokerFlows(remote.brokerFlows);
   // Items first (see importCashflow); the state before the prefs, so a view reloading on them reads it.
   await replaceCashflowItems(plan.items, plan.covered);
