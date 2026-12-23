@@ -10,8 +10,9 @@ import type { LyAccount, RemoteLightyearFile } from "../lib/lightyearRemote";
 import type { Account } from "../lib/model";
 import { formatDate, formatDateTime, formatMoney } from "../lib/format";
 import { LightyearFees } from "./LightyearFees";
+import { toLocalDay } from "../lib/day";
 import { buildValueSeries } from "../lib/series";
-import { LASTING_DAYS, compareHistory, historyChartData } from "../lib/lightyearHistory";
+import { compareHistory, historyChartData, lastingDifference } from "../lib/lightyearHistory";
 import { LightyearHistoryChart } from "./LightyearHistoryChart";
 
 /**
@@ -131,10 +132,12 @@ function AccountRow({ file, ly, suggestion, accounts }: { file: RemoteLightyearF
   // (no useMemo: the React Compiler memoizes this)
   const check = appAccount && !switchedOn ? verifyAccount(file, ly, appAccount, transactions, instruments) : undefined;
 
-  const lyDays = file.history?.[ly.id];
+  // The app's curve is in forints, Lightyear's in the account's currency: only a forint account can be compared.
+  const lyDays = ly.currency === "HUF" ? file.history?.[ly.id] : undefined;
   const appSeries =
     appAccount && lyDays?.length ? buildValueSeries([appAccount], transactions, new Map(instruments.map((i) => [i.key, i])), prices, fx, historyFile, new Date(), false) : undefined;
   const curve = appSeries && lyDays ? compareHistory(appSeries, lyDays) : undefined;
+  const lasting = curve ? lastingDifference(curve, toLocalDay(new Date())) : 0;
   const chart = appSeries && lyDays ? historyChartData(appSeries, lyDays) : undefined;
 
   async function switchOn() {
@@ -211,9 +214,9 @@ function AccountRow({ file, ly, suggestion, accounts }: { file: RemoteLightyearF
       )}
       {curve && curve.compared > 0 && (
         <div className="mt-3 text-sm">
-          {curve.streak >= LASTING_DAYS && (
+          {lasting > 0 && (
             <p className="mb-2 text-[var(--color-negative)]">
-              Az app értéke {curve.streak} napja 1%-nál jobban eltér a Lightyear záróértékétől: lehet, hogy hiányzik egy tétel vagy egy árfolyam.
+              Az app értéke {lasting} napja 1%-nál jobban eltér a Lightyear záróértékétől: lehet, hogy hiányzik egy tétel vagy egy árfolyam.
             </p>
           )}
           <button className="flex items-center gap-1 text-[var(--color-muted)] hover:text-[var(--color-text)]" aria-expanded={showCurve} onClick={() => setShowCurve((v) => !v)}>

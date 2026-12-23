@@ -2,7 +2,7 @@
 // where the two differ by more than a percent, the app is probably missing a
 // row or a price. Only days both have are compared; nothing is filled in.
 
-import { localDayMs } from "./day";
+import { addDaysIso, localDayMs } from "./day";
 import type { ValuePoint } from "./series";
 
 export interface HistoryDiff {
@@ -21,6 +21,8 @@ export interface HistoryComparison {
   off: HistoryDiff[];
   /** How many of the latest compared days in a row are over the tolerance (0: the last one is fine). */
   streak: number;
+  /** The latest compared day. */
+  last?: string;
 }
 
 /**
@@ -29,17 +31,30 @@ export interface HistoryComparison {
  * a missing row does it for good.
  */
 export const LASTING_DAYS = 5;
+/** Without a comparable day this recent the streak is history, not news. */
+const RECENT_DAYS = 7;
+
+/** The days a difference has been standing, if it is worth a warning today; else 0. */
+export function lastingDifference(c: HistoryComparison, today: string): number {
+  return c.streak >= LASTING_DAYS && !!c.last && c.last >= addDaysIso(today, -RECENT_DAYS) ? c.streak : 0;
+}
 
 export function compareHistory(app: ValuePoint[], lightyear: [string, number][], tolerance = 0.01): HistoryComparison {
   const byDay = new Map(app.map((p) => [p.date, p.value]));
   let compared = 0;
   let streak = 0;
+  let last: string | undefined;
   const off: HistoryDiff[] = [];
   for (const [date, ly] of [...lightyear].sort(([x], [y]) => (x < y ? -1 : 1))) {
     const a = byDay.get(date);
     // A day Lightyear held (almost) nothing has no meaningful percentage.
-    if (a === undefined || !(Math.abs(ly) > 1)) continue;
+    if (a === undefined || !(Math.abs(ly) > 1)) {
+      // Emptied on both sides: they agree again.
+      if (a !== undefined && Math.abs(a) <= 1) streak = 0;
+      continue;
+    }
     compared++;
+    last = date;
     const pct = (a - ly) / ly;
     if (Math.abs(pct) > tolerance) {
       off.push({ date, app: a, lightyear: ly, pct });
@@ -47,7 +62,7 @@ export function compareHistory(app: ValuePoint[], lightyear: [string, number][],
     } else streak = 0;
   }
   off.sort((x, y) => Math.abs(y.pct) - Math.abs(x.pct));
-  return { compared, off, streak };
+  return { compared, off, streak, ...(last ? { last } : {}) };
 }
 
 export interface HistoryPoint {

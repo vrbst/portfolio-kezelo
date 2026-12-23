@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compareHistory, historyChartData } from "./lightyearHistory";
+import { compareHistory, historyChartData, lastingDifference } from "./lightyearHistory";
 import type { ValuePoint } from "./series";
 
 const pt = (date: string, value: number) => ({ date, value, invested: 0 }) as ValuePoint;
@@ -42,5 +42,18 @@ describe("a lasting difference", () => {
     expect(streak([true, true, true])).toBe(3);
     expect(streak([true, true, false, true])).toBe(1);
     expect(streak([true, true, true, true, true, true, false])).toBe(0);
+  });
+  it("ends when the account is emptied on both sides, not when only the app still holds something", () => {
+    const d = days(Array(8).fill(true));
+    const value = (i: number, v: number) => (i < 5 ? v : 0);
+    const ly = d.map((date, i): [string, number] => [date, value(i, 1000)]);
+    expect(compareHistory(d.map((date, i) => pt(date, value(i, 1030))), ly).streak).toBe(0);
+    expect(compareHistory(d.map((date) => pt(date, 1030)), ly).streak).toBe(5);
+  });
+  it("is worth a warning from five days on, and only while it is fresh", () => {
+    const c = (n: number) => compareHistory(days(Array(n).fill(true)).map((date) => pt(date, 1030)), days(Array(n).fill(true)).map((date) => [date, 1000]));
+    expect(lastingDifference(c(4), "2026-09-05")).toBe(0);
+    expect(lastingDifference(c(5), "2026-09-06")).toBe(5);
+    expect(lastingDifference(c(5), "2026-09-20")).toBe(0);
   });
 });

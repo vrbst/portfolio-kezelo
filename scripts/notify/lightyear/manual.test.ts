@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { handleRequest, lightyearNow, type Deps, type HubRequest } from "../tg-app";
 import { memoryStore } from "../news/testFakes";
 import { LightyearFetchError, assembleFetch, toolCalls } from "./collect";
-import { requestReply, saveOutcome, syncNow, syncReply, takeRequest, type ManualFiles } from "./manual";
+import { requestAlive, requestReply, saveOutcome, syncNow, syncReply, takeRequest, type ManualFiles } from "./manual";
 import { ACC_TBSZ, INST_ETF, buy, conversion, goodCalls, streamOf } from "./testFakes";
 import type { LyActivity } from "../../../src/lib/lightyearRemote";
 
@@ -132,6 +132,35 @@ describe("/lightyear and the job", () => {
     expect(r.messages![0].html).toContain("Vétel: TETF 2 db");
     expect(dropped).toBe(2); // the bot's half-hour copy is stale after each changed file
     expect((await job()).messages).toEqual([]);
+  });
+
+  it("asked during a run: that run does not answer, a new one is started and does", async () => {
+    requestReply(files, new Date(Date.now() + 1000)); // later than the run's start
+    expect((await job()).messages).toEqual([]);
+    expect(requestAlive(files, new Date())).toBe(true);
+    let calls = 0;
+    deps.lightyearManual!.sleep = async () => {};
+    deps.runJob = async () => (++calls < 3 ? "running" : "started");
+    expect(await ask()).toMatchObject({ status: "started" });
+    expect(calls).toBe(3);
+    expect((await job()).messages![0].html).toContain("nincs új tétel");
+  });
+
+  it("the tick starts the run a /lightyear is still waiting for, and none without a request", async () => {
+    const tick = () => handleRequest({ type: "job", job: "tick" } as unknown as HubRequest, deps);
+    await tick();
+    expect(started).toEqual([]);
+    requestReply(files, new Date());
+    await tick();
+    expect(started).toEqual(["lightyear-sync"]);
+  });
+
+  it("a file that can't be written does not fail the run or lose its answer", async () => {
+    await ask();
+    deps.lightyearManual = { ...files, outcome: dir, dropCache: () => { throw new Error("EPERM"); } };
+    const r = await job();
+    expect(r.ok).not.toBe(false);
+    expect(r.messages).toHaveLength(1);
   });
 
   it("a failed run is a failed run, and the one who asked hears of it", async () => {

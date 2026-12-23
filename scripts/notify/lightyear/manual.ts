@@ -4,9 +4,10 @@
 // is another process: it leaves its outcome in a file (the bridge waits for it),
 // and /lightyear leaves a request there that the job answers on Telegram.
 
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { LyActivity, LyInstrument } from "../../../src/lib/lightyearRemote";
+import { renameWithRetry } from "../state";
 import { LIGHTYEAR_JOB, type LightyearRun } from "./job";
 
 export interface ManualFiles {
@@ -29,6 +30,7 @@ export const REQUEST_TTL_MS = 25 * 60_000;
 /** The bridge gives up waiting after this; the job itself goes on. */
 export const SYNC_WAIT_MS = 5 * 60_000;
 const POLL_MS = 1000;
+const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 function readJson<T>(file: string): T | null {
   try {
@@ -42,19 +44,49 @@ function writeJson(file: string, value: unknown) {
   mkdirSync(dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   writeFileSync(tmp, JSON.stringify(value));
-  renameSync(tmp, file);
+  renameWithRetry(tmp, file);
 }
 
 export const saveOutcome = (files: ManualFiles, o: LightyearOutcome) => writeJson(files.outcome, o);
 
 export const requestReply = (files: ManualFiles, now: Date) => writeJson(files.request, { at: now.toISOString() });
-export const dropRequest = (files: ManualFiles) => rmSync(files.request, { force: true });
+/** On Windows a file another process has open can't be deleted for a moment: the retries wait that out. */
+export const removeFile = (file: string) => rmSync(file, { force: true, maxRetries: 5, retryDelay: 50 });
+export const dropRequest = (files: ManualFiles) => removeFile(files.request);
 
-/** Whether somebody waits for this run's result; the request is used up. */
-export function takeRequest(files: ManualFiles, now: Date): boolean {
+/** Whether somebody still waits for an answer. */
+export function requestAlive(files: ManualFiles, now: Date): boolean {
   const r = readJson<{ at?: string }>(files.request);
-  dropRequest(files);
   return !!r?.at && now.getTime() - Date.parse(r.at) < REQUEST_TTL_MS;
+}
+
+/**
+ * Whether somebody waits for the result of the run started at `startedAt`; the
+ * request is used up. One made while the run was under way stays for the next
+ * run: this one may have asked Lightyear before the purchase.
+ */
+export function takeRequest(files: ManualFiles, startedAt: Date): boolean {
+  const r = readJson<{ at?: string }>(files.request);
+  if (!r?.at || Date.parse(r.at) > startedAt.getTime()) return false;
+  dropRequest(files);
+  return startedAt.getTime() - Date.parse(r.at) < REQUEST_TTL_MS;
+}
+
+/** /lightyear waits this long for a run under way to end (the handler has 60 s); after that the tick starts the new one. */
+export const ASK_WAIT_MS = 30_000;
+
+/** Starts a run for the request just made; false when an earlier run was still going at the end of the wait. */
+export async function startForRequest(deps: SyncNowDeps): Promise<boolean> {
+  const now = deps.now ?? Date.now;
+  const sleep = deps.sleep ?? pause;
+  const deadline = now() + ASK_WAIT_MS;
+  while ((await deps.runJob(LIGHTYEAR_JOB)) === "running") {
+    if (now() >= deadline) return false;
+    await sleep(2 * POLL_MS);
+    // Another start (the tick, the schedule) may have answered it meanwhile.
+    if (!requestAlive(deps.files, new Date(now()))) return true;
+  }
+  return true;
 }
 
 export interface SyncNowDeps {
@@ -71,7 +103,7 @@ export interface SyncNowDeps {
  */
 export async function syncNow(deps: SyncNowDeps): Promise<{ wrote: boolean }> {
   const now = deps.now ?? Date.now;
-  const sleep = deps.sleep ?? ((ms) => new Promise<void>((r) => setTimeout(r, ms)));
+  const sleep = deps.sleep ?? pause;
   const deadline = now() + SYNC_WAIT_MS;
   const wait = async () => {
     if (now() >= deadline) throw new Error("A szinkron még fut. Ha elkészül, az adat magától megjelenik.");

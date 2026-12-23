@@ -168,7 +168,7 @@ export function loadState(file: string): State {
  * On Windows a rename onto a file another process has open (the bot, an
  * antivirus scan) fails with EPERM/EBUSY for a moment: try again briefly.
  */
-function renameWithRetry(from: string, to: string): void {
+export function renameWithRetry(from: string, to: string): void {
   for (let i = 1; ; i++) {
     try {
       renameSync(from, to);
