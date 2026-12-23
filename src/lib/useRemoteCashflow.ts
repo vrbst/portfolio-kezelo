@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { usePortfolio, useAlertsReadiness } from "./store";
 import { REMOTE_CASHFLOW_PATH, parseRemoteCashflow } from "./cashflowRemote";
 import { importRemoteCashflow } from "./cashflowItems";
+import { setMonthStarts } from "./monthStarts";
 
 /** The file changes after each bank refresh: looked at again this often at most. */
 const REFRESH_MS = 10 * 60_000;
@@ -22,7 +23,11 @@ export function useRemoteCashflow() {
       at = Date.now();
       try {
         const file = await target.store.read(REMOTE_CASHFLOW_PATH);
-        if (file) await importRemoteCashflow(parseRemoteCashflow(file.text));
+        if (!file) return;
+        const remote = parseRemoteCashflow(file.text);
+        // The goals and the plan are counted from the transactions: a new array makes them count again.
+        if (setMonthStarts(remote.monthStarts)) usePortfolio.setState((s) => ({ transactions: [...s.transactions] }));
+        await importRemoteCashflow(remote);
       } catch (e) {
         at = 0;
         console.warn("PocketPilot cash flow:", e);

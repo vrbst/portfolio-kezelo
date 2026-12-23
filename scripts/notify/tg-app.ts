@@ -124,7 +124,6 @@ import {
 } from "../../src/lib/planPrefs";
 import { FX_MOVE_KEY } from "../../src/lib/moveAlerts";
 import { leftoverMonth, parseLeftoverAmount } from "../../src/lib/leftover";
-import { isLastWorkdayOfMonth } from "../../src/lib/huCalendar";
 import { bondNoticeMessages } from "./bondNotices";
 
 // ---- protocol (the parts we use) ------------------------------------------
@@ -1715,12 +1714,12 @@ export function tickMessages(ctx: Context, st: State, env: Deps["env"]): HubMess
     st.lastMonthly = ym;
   }
 
-  // 5) Month-end leftover: on the month's last working day (Hungarian
-  //    calendar), from the set time, once — "already recorded" instead of
+  // 5) Month-end leftover: on the month's payday (its last working day, or
+  //    the day chosen in PocketPilot), from the set time, once — "already recorded" instead of
   //    the question when the app or /maradek has it.
   const lo = loadLeftoverSettings();
   const [lh, lm] = lo.time.split(":").map(Number);
-  if (lo.notify && isLastWorkdayOfMonth(now) && minutesOfDay(now) >= lh * 60 + lm) {
+  if (lo.notify && leftoverMonth(now).payday === today && minutesOfDay(now) >= lh * 60 + lm) {
     const m = leftoverMonth(now);
     const state = (st.leftover ??= {});
     if (state.asked !== m.key) {

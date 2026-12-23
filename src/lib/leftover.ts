@@ -18,7 +18,8 @@ import type { PriceMap } from "./portfolio";
 import type { Goal } from "./goals";
 import type { RefillGoal } from "./refillStore";
 import type { GlideConfig } from "./glidePath";
-import { lastWorkingDayOfMonth, monthLabel } from "./goals";
+import { monthLabel } from "./goals";
+import { paydayOf } from "./monthStarts";
 import {
   computeSavingsProgress,
   savingsMonthStates,
@@ -44,8 +45,8 @@ export interface LeftoverMonth {
   key: string;
   /** "2026. szeptember". */
   label: string;
-  /** Day-of-month of its last working day (the notification day). */
-  lastWorkday: number;
+  /** Its payday, YYYY-MM-DD: the last working day or the chosen day (the notification day). */
+  payday: string;
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -59,17 +60,19 @@ function monthOf(year: number, month0: number): LeftoverMonth {
     month0: m,
     key: `${y}-${pad(m + 1)}`,
     label: monthLabel(y, m),
-    lastWorkday: lastWorkingDayOfMonth(y, m),
+    payday: ymd(paydayOf(y, m)),
   };
 }
 
 /**
  * The month whose leftover is being split: the calendar month of `now`. On
  * and after its last working day the app already books buys to the next
- * month (see effectiveMonth) — the leftover still belongs to this one.
+ * month (see effectiveMonth) — the leftover still belongs to this one. With
+ * a payday chosen for early in the next month, the old one closes that day.
  */
 export function leftoverMonth(now: Date): LeftoverMonth {
-  return monthOf(now.getFullYear(), now.getMonth());
+  const prev = monthOf(now.getFullYear(), now.getMonth() - 1);
+  return ymd(now) <= prev.payday ? prev : monthOf(now.getFullYear(), now.getMonth());
 }
 
 /** The month after `m`. */
@@ -83,10 +86,11 @@ export function nextMonth(m: LeftoverMonth): LeftoverMonth {
  */
 export function leftoverRefs(now: Date): { close: Date; next: Date } {
   const m = leftoverMonth(now);
-  const onPayday = now.getDate() >= m.lastWorkday;
+  const onPayday = ymd(now) >= m.payday;
+  const payday = new Date(`${m.payday}T12:00:00`);
   return {
-    close: onPayday ? new Date(m.year, m.month0, m.lastWorkday - 1, 12) : now,
-    next: onPayday ? now : new Date(m.year, m.month0, m.lastWorkday, 12),
+    close: onPayday ? new Date(payday.getFullYear(), payday.getMonth(), payday.getDate() - 1, 12) : now,
+    next: onPayday ? now : payday,
   };
 }
 

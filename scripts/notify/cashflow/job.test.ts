@@ -70,6 +70,12 @@ describe("the PocketPilot cash flow job", () => {
     ]);
   });
 
+  it("passes on the first days chosen in PocketPilot", async () => {
+    data = exportOf({ monthStarts: { "2027-01": "2026-12-23" } });
+    await runCashflowJob(deps, at(30, 9));
+    expect(parseRemoteCashflow(store.files[REMOTE_CASHFLOW_PATH]).monthStarts).toEqual({ "2027-01": "2026-12-23" });
+  });
+
   it("uploads only a change, and announces a closed month once", async () => {
     expect((await runCashflowJob(deps, at(30, 9))).message).toContain("2026. november");
     store.writes.length = 0;

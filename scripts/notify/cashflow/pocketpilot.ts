@@ -6,6 +6,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { Broker } from "../../../src/lib/brokerFlows";
+import { isMonthStarts, type MonthStarts } from "../../../src/lib/monthStarts";
 import { buildRemoteCashflow, type RemoteCashflowFile } from "../../../src/lib/cashflowRemote";
 
 export interface PocketPilotExport {
@@ -18,6 +19,8 @@ export interface PocketPilotExport {
   lastMonth: string;
   covered: boolean;
   months: { month: string; start: string; end: string; through: string }[];
+  /** First days the owner chose for a month; missing from an older PocketPilot. */
+  monthStarts?: MonthStarts;
   /** Booked rows to or from a broker (whose name PocketPilot saw; it is not passed on). */
   broker: { id: string; day: string; broker: Broker; out: boolean; amountMinor: string; currency: string }[];
   items: {
@@ -53,6 +56,7 @@ export function validateExport(raw: unknown): PocketPilotExport {
     typeof e.lastMonth !== "string" ||
     typeof e.covered !== "boolean" ||
     !Array.isArray(e.months) ||
+    (e.monthStarts !== undefined && !isMonthStarts(e.monthStarts)) ||
     !Array.isArray(e.items) ||
     !e.items.every((i) => /^\d+$/.test(i?.amountMinor) && (i.kind === "income" || i.kind === "expense"))
   )
@@ -113,5 +117,6 @@ export function toRemoteFile(e: PocketPilotExport, rates: Rates): RemoteCashflow
       };
     }),
     e.broker.map(({ amountMinor, id, ...b }) => ({ ...b, id: `pp:${id}`, amount: Number(amountMinor) / 100 })),
+    e.monthStarts,
   );
 }

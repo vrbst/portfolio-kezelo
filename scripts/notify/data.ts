@@ -70,6 +70,7 @@ import {
   saveCashflowSkips,
 } from "../../src/lib/cashflow";
 import { loadBrokerFlows, saveBrokerFlows, unmatchedBrokerFlows } from "../../src/lib/brokerFlows";
+import { setMonthStarts } from "../../src/lib/monthStarts";
 import { REMOTE_CASHFLOW_PATH, parseRemoteCashflow, planRemoteCashflow } from "../../src/lib/cashflowRemote";
 import {
   accountContext,
@@ -222,6 +223,7 @@ async function applyPocketPilotCashflow(env: NotifyEnv): Promise<void> {
     if (!text) return;
     const remote = parseRemoteCashflow(text);
     saveBrokerFlows(remote.brokerFlows);
+    setMonthStarts(remote.monthStarts);
     const plan = planRemoteCashflow(remote, loadCashflow(), loadCashflowSkips());
     saveCashflowSkips(plan.skips);
     saveCashflow(plan.months);

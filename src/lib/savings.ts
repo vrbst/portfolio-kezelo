@@ -39,7 +39,6 @@ import {
   effectiveMonth,
   effectiveMonthLabel,
   GOAL_TOLERANCE,
-  lastWorkingDayOfMonth,
 } from "./goals";
 import type { Alert } from "./alerts";
 import { formatMoney } from "./format";
@@ -55,6 +54,7 @@ import {
   splitAmongGoals,
 } from "./incomeClaims";
 import { txDay } from "./day";
+import { paydayOf } from "./monthStarts";
 import type { PlannedSale } from "./refillStore";
 
 export interface SavingsGoal {
@@ -653,7 +653,8 @@ export function savingsGoalAlerts(
 /**
  * How many FUTURE pay days fall on or before the target date.
  *
- * Pay day = the LAST WORKING DAY of a calendar month (the same date that, by
+ * Pay day = the LAST WORKING DAY of a calendar month, or the day chosen in
+ * PocketPilot (the same date that, by
  * the app-wide month rule, already counts toward the NEXT month). Counting
  * calendar month boundaries (the 1st) instead over-counts near a month's end:
  * on 31 Aug (August's last working day, i.e. September's pay day, already
@@ -681,10 +682,11 @@ export function paydayList(now: Date, targetMs: number): string[] {
   ).getTime();
   const days: string[] = [];
   let y = now.getFullYear();
-  let m = now.getMonth();
+  // From the previous month: a chosen payday may fall early in the next one.
+  let m = now.getMonth() - 1;
   // Walk forward month by month; stop at the first pay day past the target.
   for (let guard = 0; guard < 1200; guard++) {
-    const pay = new Date(y, m, lastWorkingDayOfMonth(y, m), 12).getTime();
+    const pay = paydayOf(y, m).getTime();
     if (pay > targetMs) break;
     if (pay > nowMs) days.push(toLocalDay(pay));
     if (++m > 11) {

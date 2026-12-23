@@ -14,6 +14,7 @@ import {
   type CashflowSkip,
 } from "./cashflow";
 import { isBrokerFlow, type BrokerFlow } from "./brokerFlows";
+import { isMonthStarts, type MonthStarts } from "./monthStarts";
 
 export const REMOTE_CASHFLOW_PATH = "cashflow/pocketpilot.json";
 /** 2: months may be partial (`through`), and the broker rows; 1 is still read. */
@@ -39,6 +40,8 @@ export interface RemoteCashflowFile {
   accounts: string[];
   items: Row[];
   broker?: BrokerFlow[];
+  /** First days the owner chose for a month; missing in older files. */
+  monthStarts?: MonthStarts;
 }
 
 export interface RemoteCashflow {
@@ -46,6 +49,7 @@ export interface RemoteCashflow {
   months: CashflowMonth[];
   items: CashflowItem[];
   brokerFlows: BrokerFlow[];
+  monthStarts: MonthStarts;
 }
 
 export function buildRemoteCashflow(
@@ -53,6 +57,7 @@ export function buildRemoteCashflow(
   months: RemoteMonth[],
   items: Omit<CashflowItem, "note">[],
   broker: BrokerFlow[] = [],
+  monthStarts: MonthStarts = {},
 ): RemoteCashflowFile {
   const categories: string[] = [];
   const accounts: string[] = [];
@@ -74,6 +79,7 @@ export function buildRemoteCashflow(
       return i.pending ? [...row, 1] : row;
     }),
     broker,
+    ...(Object.keys(monthStarts).length ? { monthStarts } : {}),
   };
 }
 
@@ -84,7 +90,7 @@ const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 export function parseRemoteCashflow(text: string): RemoteCashflow {
   const bad = () => new Error("A PocketPilot pénzáramlás-fájlja hibás vagy újabb verziójú.");
   const f = JSON.parse(text) as Partial<RemoteCashflowFile> | null;
-  const { generatedAt, months, categories, accounts, items: rows, broker = [] } = f ?? {};
+  const { generatedAt, months, categories, accounts, items: rows, broker = [], monthStarts = {} } = f ?? {};
   if (
     (f?.version !== 1 && f?.version !== VERSION) ||
     typeof generatedAt !== "string" ||
@@ -94,7 +100,8 @@ export function parseRemoteCashflow(text: string): RemoteCashflow {
     !Array.isArray(rows) ||
     !months.every((m) => MONTH.test(m?.month) && DAY.test(m?.end) && (m.through === undefined || DAY.test(m.through))) ||
     !Array.isArray(broker) ||
-    !broker.every(isBrokerFlow)
+    !broker.every(isBrokerFlow) ||
+    !isMonthStarts(monthStarts)
   )
     throw bad();
   const items = rows.map((r): CashflowItem => {
@@ -129,6 +136,7 @@ export function parseRemoteCashflow(text: string): RemoteCashflow {
     generatedAt,
     items,
     brokerFlows: broker,
+    monthStarts,
     months: monthSums(items).map((m): CashflowMonth => {
       const { end, through = end } = byMonth.get(m.month)!;
       return { ...m, through, end, importedAt: generatedAt, source: "pocketpilot" };

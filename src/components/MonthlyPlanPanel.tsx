@@ -401,7 +401,7 @@ function LeftoverSection() {
   const recorded = recordedLeftover(reminders, leftover.month);
   const [open, setOpen] = useState(false);
   const month = leftover.month;
-  const isPayday = new Date(`${today}T12:00:00`).getDate() >= month.lastWorkday;
+  const isPayday = today >= month.payday;
   const status = leftoverStatusLines(leftover, budgetHuf);
   const steps = plannedTrades(plan);
   const title = leftoverTitle(month, amount);
@@ -434,7 +434,7 @@ function LeftoverSection() {
                 `, majd a ${settings.pullForwardMonths} hónapon belül esedékes határidős célok mindazt megkapják, ami a céldátumig még hiányzik (a későbbi célok csak az e havi részüket)`}
               , a maradék pedig mind a célpályán megy. Ami már teljesült vagy a
               Havi tervben rögzítve van, nem kerül újra elosztásra. A hónap
-              utolsó munkanapja: {month.lastWorkday}.
+              fizetésnapja: {month.payday}.
             </InfoTip>
           </p>
           <ul className="mb-2 text-xs text-[var(--color-muted)]">

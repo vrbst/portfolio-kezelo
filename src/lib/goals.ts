@@ -4,13 +4,14 @@
 // Period boundary rule (user-specified): the LAST WORKING DAY of a month counts
 // toward the NEXT month. So a buy on 30 June (June's last working day) lands in
 // July's goal. The same shift is applied to "now" when picking the current
-// period, so the two always agree.
+// period, so the two always agree. A month can also start on a day the owner
+// chose in PocketPilot (monthStarts.ts).
 
 import type { Instrument, InstrumentType, Transaction } from "./model";
 import { buildFxHistory, histFxRate } from "./portfolio";
 import { formatMoney } from "./format";
 import { instrumentTypeLabel } from "./labels";
-import { lastWorkdayOfMonth } from "./huCalendar";
+import { paydayMonth } from "./monthStarts";
 import type { Alert } from "./alerts";
 
 export type GoalPeriod = 1 | 3 | 6 | 12;
@@ -63,23 +64,9 @@ const MONTHS = [
   "december",
 ];
 
-/**
- * The month's last working day (Hungarian calendar: weekends, public holidays
- * and the decree's swapped days — see huCalendar).
- */
-export function lastWorkingDayOfMonth(year: number, month0: number): number {
-  return lastWorkdayOfMonth(year, month0);
-}
-
-/** Apply the "last working day rolls into next month" rule. */
+/** Apply the "last working day (or the chosen day) starts the next month" rule. */
 export function effectiveMonth(date: Date): { year: number; month0: number } {
-  const y = date.getFullYear();
-  const m = date.getMonth();
-  if (date.getDate() >= lastWorkingDayOfMonth(y, m)) {
-    const nm = m + 1;
-    return nm > 11 ? { year: y + 1, month0: 0 } : { year: y, month0: nm };
-  }
-  return { year: y, month0: m };
+  return paydayMonth(date);
 }
 
 /** A stored date string as a LOCAL calendar day (a bare YYYY-MM-DD is local,

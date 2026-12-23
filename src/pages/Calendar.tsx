@@ -31,7 +31,8 @@ import {
   isInternalTransfer,
 } from "../lib/portfolio";
 import { tbszStatus } from "../lib/tbsz";
-import { lastWorkingDayOfMonth, PERIOD_LABEL } from "../lib/goals";
+import { PERIOD_LABEL } from "../lib/goals";
+import { paydayOf } from "../lib/monthStarts";
 import { loadForecastSettings, type PlannedExpense } from "../lib/forecast";
 import { PREFS_EVENT } from "../lib/prefs";
 import { buildIcs, downloadIcs, type IcsEvent } from "../lib/ics";
@@ -257,17 +258,14 @@ export default function Calendar() {
         : g.instrumentType
           ? instrumentTypeLabel[g.instrumentType]
           : "vásárlás";
-      for (let k = 0; k < 12; k++) {
+      for (let k = -1; k < 12; k++) {
         const y = today.getFullYear();
         const m0 = today.getMonth() + k;
         const dt = new Date(y, m0, 1);
         // Only the month before a period starts carries its purchase.
         if ((dt.getMonth() + 1) % g.periodMonths !== 0) continue;
-        const key = isoDay(
-          dt.getFullYear(),
-          dt.getMonth(),
-          lastWorkingDayOfMonth(dt.getFullYear(), dt.getMonth()),
-        );
+        const pay = paydayOf(dt.getFullYear(), dt.getMonth());
+        const key = isoDay(pay.getFullYear(), pay.getMonth(), pay.getDate());
         if (key < todayIso) continue;
         const portion =
           g.periodMonths === 1

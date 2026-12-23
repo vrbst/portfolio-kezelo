@@ -82,6 +82,8 @@
 - A tételek tudatosan a privát szinkron-repóba is bekerülnek (a tulajdonos döntése, 2026-11-28; a PocketPilot „csak PC és telefon” szabályának kivétele).
 - Az app (`useRemoteCashflow`) és a bot (`data.ts`) ugyanazzal a tiszta függvénnyel veszi be (`src/lib/cashflowRemote.ts` `planRemoteCashflow`):
   az újabb 1Money-import hónapja megmarad, a régi kihúzások az azonos hónapú, irányú, kategóriájú és összegű tételre kerülnek át.
+- **Kézi hónapkezdő nap** (`src/lib/monthStarts.ts`, 2026-12-23): a PocketPilotban beállított kezdőnapok a fájl `monthStarts` mezőjében jönnek. A célok, a Havi terv,
+  a maradék, a Naptár és a bot hónapja (`effectiveMonth`, `paydayOf`) ezt használja, ennek hiányában az utolsó munkanapot. Eszközönként a `pf-month-starts` kulcsban, nem szinkronizált pref.
 - Fizetésnapi hónapnak saját vége van (`CashflowMonth.end`): a lezártságot az `isComplete` dönti el, ne a naptári `monthEnd`.
 - A `data.json`-t a job nem írja (versenyhelyzet lenne a böngészővel).
 
