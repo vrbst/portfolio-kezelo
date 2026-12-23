@@ -10,6 +10,7 @@ import { withTimeout } from "./data";
 import { ROOT, parseMoveOverrides, parseWhySubjects } from "./env";
 import { contextAt } from "./testContext";
 import { alertMessages, runHandler, searchEdition, type Deps, type HubResponse } from "./tg-app";
+import { setMonthStarts } from "../../src/lib/monthStarts";
 import { fakeEngine, memoryStore } from "./news/testFakes";
 import { hubError } from "./hubError.fixture";
 import { fixtureNewsBody } from "../../src/test/newsFixture";
@@ -263,6 +264,19 @@ describe("tick", () => {
     });
     // The queued message is the hub's business now: not re-sent from here.
     expect(r.messages!.some((m) => m.html.includes("régi"))).toBe(false);
+  });
+
+  it("asks about the leftover once, also when the month's start was chosen for a day already gone", async () => {
+    setMonthStarts({ "2026-11": "2026-10-13" });
+    try {
+      const asked = async (day: number) =>
+        (await call(jobReq(), depsFor(() => contextAt([2026, 10, day, 10])))).messages!.filter((m) => m.html.includes("Hónap vége")).length;
+      writeFileSync(stateFile, JSON.stringify({ sentAlerts: {}, warned: {}, lastWeekly: "2026-10-11", lastMonthly: "2026-10" }));
+      expect(await asked(14)).toBe(1);
+      expect(await asked(15)).toBe(0);
+    } finally {
+      setMonthStarts({});
+    }
   });
 
   it("keeps a /maradek answer saved while the tick was loading", async () => {

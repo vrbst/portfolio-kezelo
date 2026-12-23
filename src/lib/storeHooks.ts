@@ -298,6 +298,8 @@ const cachedAlerts = sharedMemo(
     budgetHuf: number,
     sales: PlannedSale[],
     brokerFlows: BrokerFlow[],
+    // Nothing taken out by hand: the leftover is real money, as on the Havi terv panel and in the bot.
+    rawCashflow: CashflowMonth[],
   ) => [
     ...computeAlerts(summary, config, undefined, transactions, reservedSoon, reserved, emergency),
     ...missingVenueAlerts(
@@ -325,7 +327,7 @@ const cachedAlerts = sharedMemo(
       reserveConflicts(savingsGoals, transactions, new Map(instruments.map((i) => [i.key, i])), fx),
     ),
     ...(cashflow.remind ? cashflowImportAlerts(cashflowMonths, day) : []),
-    ...leftoverAlerts((m) => leftoverOffer(cashflowMonths, m), reminders, new Date(`${day}T12:00:00`)),
+    ...leftoverAlerts((m) => leftoverOffer(rawCashflow, m), reminders, new Date(`${day}T12:00:00`)),
     ...statementAlerts(unmatchedBrokerFlows(brokerFlows, accounts, transactions)),
     ...refillAlerts(refills, budgetHuf),
   ],
@@ -491,6 +493,7 @@ export function useActiveAlerts(): Alert[] {
   // Planned sales change the goals' coupons: an input of the memo below.
   const sales = usePlannedSales();
   const brokerFlows = useBrokerFlows();
+  const rawCashflow = useCashflow();
   if (readiness === "syncing") return NO_ALERTS;
   return cachedAlerts(
     summary,
@@ -519,6 +522,7 @@ export function useActiveAlerts(): Alert[] {
     breakdown.budgetHuf,
     sales,
     brokerFlows,
+    rawCashflow,
   );
 }
 

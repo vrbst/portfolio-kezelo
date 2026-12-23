@@ -309,12 +309,14 @@ export const isComplete = (m: CashflowMonth): boolean => m.through >= (m.end ?? 
 export interface LeftoverOffer {
   /**
    * What can be invested: the money really on the bank accounts at the month's
-   * close (older months' too); without it the month's income − spending − put
+   * close (older months' too), less what was put aside since; without it the month's income − spending − put
    * aside. Never below 0.
    */
   huf: number;
-  /** `huf` is the closing balance. */
+  /** `huf` is from the closing balance. */
   balance: boolean;
+  /** Put aside since the close, already taken off the balance (0: nothing, or no balance). */
+  since: number;
   income: number;
   expense: number;
   saved: number;
@@ -329,7 +331,10 @@ export function leftoverOffer(months: CashflowMonth[], month: string): LeftoverO
   const m = months.find((x) => x.month === month);
   if (!m || m.source !== "pocketpilot" || m.saved === undefined || !isComplete(m)) return undefined;
   const { income, expense, saved, free } = m;
-  return { huf: Math.max(0, Math.floor(free ?? income - expense - saved)), balance: free !== undefined, income, expense, saved };
+  const balance = free !== undefined;
+  const later = months.filter((x) => x.month > month && x.source === "pocketpilot").reduce((sum, x) => sum + (x.saved ?? 0), 0);
+  const since = balance ? Math.max(0, later) : 0;
+  return { huf: Math.max(0, Math.floor((free ?? income - expense - saved) - since)), balance, since, income, expense, saved };
 }
 
 export type CashflowSums = Pick<CashflowMonth, "month" | "income" | "expense" | "incomeBy" | "expenseBy">;

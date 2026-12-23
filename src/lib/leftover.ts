@@ -107,7 +107,7 @@ const signed = (huf: number): string => (huf >= 0 ? formatMoney(huf) : `−${for
 /** The month in figures: how the offer adds up, or what the month itself brought next to the balance. */
 export const offerText = (o: LeftoverOffer): string =>
   o.balance
-    ? `a bankszámlákon a hónap zárásakor, az új fizetés nélkül; a hónap megtakarítása ${signed(o.income - o.expense)}, ebből már félretéve ${signed(o.saved)}`
+    ? `a bankszámlákon a hónap zárásakor, az új fizetés nélkül${o.since > 0 ? `, a zárás óta félretett ${formatMoney(o.since)} már levonva` : ""}; a hónap megtakarítása ${signed(o.income - o.expense)}, ebből már félretéve ${signed(o.saved)}`
     : `bevétel ${formatMoney(o.income)} − kiadás ${formatMoney(o.expense)} − félretéve ${signed(o.saved)}`;
 
 /**

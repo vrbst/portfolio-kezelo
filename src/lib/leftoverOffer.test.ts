@@ -42,6 +42,18 @@ describe("the leftover offered from PocketPilot", () => {
     expect([alert.id, alert.title.replace(/\s/g, " ")]).toEqual(["leftover-free:2026-12", "480 000 Ft áll szabadon a számláidon – 2026. december"]);
   });
 
+  it("takes off what was put aside since the close, never adding what came back", () => {
+    const next = (saved: number) => month({ month: "2027-01", through: "2026-12-27", end: "2027-01-28", saved });
+    const closed = month({ free: 480_000 });
+    const offer = leftoverOffer([closed, next(300_000)], "2026-12")!;
+    expect([offer.huf, offer.since]).toEqual([180_000, 300_000]);
+    expect(offerText(offer).replace(/\s/g, " ")).toContain("a zárás óta félretett 300 000 Ft már levonva");
+    expect(leftoverOffer([closed, next(-50_000)], "2026-12")?.huf).toBe(480_000);
+    expect(offerText(leftoverOffer([closed, next(0)], "2026-12")!)).not.toContain("levonva");
+    // Without the balance the month's own figures stay.
+    expect(leftoverOffer([month(), next(300_000)], "2026-12")?.huf).toBe(50_000);
+  });
+
   it("raises one to-do from the payday until it is recorded or a week is over", () => {
     setMonthStarts({ "2027-01": "2026-12-28" });
     const alerts = (day: string, reminders: Reminder[] = [], m = month()) =>

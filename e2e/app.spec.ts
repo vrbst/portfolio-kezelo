@@ -321,13 +321,22 @@ test.describe("cash flow page (1Money)", () => {
         ? r.fulfill({ json: { sha: "s", content: Buffer.from(JSON.stringify(file), "utf8").toString("base64") } })
         : r.fulfill({ status: 404, body: "" }),
     );
+    await page.evaluate(() => {
+      // An income taken out of the averages is still money on the account, and a goal claims the bond coupons.
+      localStorage.setItem("pf-cashflow-skips", JSON.stringify([{ id: "pp:2", month: "2026-10", kind: "income", category: "Teszt-Fizetés", huf: 545678 }]));
+      const goals = JSON.parse(localStorage.getItem("pf-savings")!);
+      goals[0].includeCoupons = true;
+      localStorage.setItem("pf-savings", JSON.stringify(goals));
+    });
     await page.reload();
     await show(page, "/alerts");
     const main = page.locator("main");
+    await expect(main).toContainText(/a hónap megtakarítása 245\s678\sFt/);
     await expect(main).toContainText(/45\s678\sFt áll szabadon a számláidon – 2026\. október/);
     await show(page, "/goals");
     await expect(main).toContainText("Maradt pénz a hónapból? — 2026. október");
     await expect(main).toContainText("A PocketPilotból kiszámolva; átírhatod.");
+    await expect(main).toContainText("a kötvénykuponokat is magának foglalja");
     // Recorded: decided, so the to-do is gone.
     await main.getByRole("button", { name: "Rögzítés tervezett tranzakcióként" }).last().click();
     await expect(main).toContainText("Erre a hónapra már rögzítettél maradékot");

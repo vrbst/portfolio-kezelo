@@ -1714,12 +1714,12 @@ export function tickMessages(ctx: Context, st: State, env: Deps["env"]): HubMess
     st.lastMonthly = ym;
   }
 
-  // 5) Month-end leftover: on the month's payday (its last working day, or
-  //    the day chosen in PocketPilot), from the set time, once — "already recorded" instead of
+  // 5) Month-end leftover: from the month's payday (its last working day, or
+  //    the day chosen in PocketPilot, maybe afterwards) while it can be decided, from the set time, once — "already recorded" instead of
   //    the question when the app or /maradek has it.
   const lo = loadLeftoverSettings();
   const [lh, lm] = lo.time.split(":").map(Number);
-  if (lo.notify && leftoverMonth(now).payday === today && minutesOfDay(now) >= lh * 60 + lm) {
+  if (lo.notify && leftoverMonth(now).payday <= today && minutesOfDay(now) >= lh * 60 + lm) {
     const m = leftoverMonth(now);
     const state = (st.leftover ??= {});
     if (state.asked !== m.key) {

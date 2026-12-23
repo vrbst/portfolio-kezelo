@@ -468,8 +468,9 @@ function LeftoverSection() {
               </button>
             )}
           </div>
-          {amountRaw != null && (
-            <CouponWarning goals={couponGoals} allocations={income.allocations} onPick={() => setAmountRaw(null)} />
+          {(amountRaw != null || amount >= 1) && (
+            // Cleared to 0, not to null: that would bring the offered amount back.
+            <CouponWarning goals={couponGoals} allocations={income.allocations} onPick={() => setAmountRaw(offer ? "0" : null)} />
           )}
           {amount >= 1 ? (
             <>
