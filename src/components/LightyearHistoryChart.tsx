@@ -17,7 +17,8 @@ export function LightyearHistoryChart({ points }: { points: HistoryPoint[] }) {
   const max = data[data.length - 1].ts;
   const { ticks, daily } = timeTicks(min, max);
   return (
-    <div className="mt-2 h-44 w-full" data-testid="lightyear-history-chart">
+    <div className="mb-3 mt-2 w-full" data-testid="lightyear-history-chart">
+      <div className="h-44">
       <ResponsiveContainer width="100%" height="100%">
         <LineChart data={data} margin={{ top: 8, right: 8, left: 8, bottom: 0 }}>
           <CartesianGrid stroke={CHART.grid} vertical={false} />
@@ -54,7 +55,8 @@ export function LightyearHistoryChart({ points }: { points: HistoryPoint[] }) {
             ))}
         </LineChart>
       </ResponsiveContainer>
-      <div className="flex gap-4 text-xs text-[var(--color-muted)]">
+      </div>
+      <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-[var(--color-muted)]">
         <span style={{ color: CHART.brand }}>— App</span>
         <span style={{ color: CHART.alt }}>- - Lightyear</span>
         <span style={{ color: CHART.negative }}>● 1%-nál nagyobb eltérés</span>
