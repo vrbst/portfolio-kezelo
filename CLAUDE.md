@@ -105,7 +105,7 @@
   tehát az első futások visszafelé töltik ki; utána naponta egy nap. Ez best-effort: a hibás ablak nem buktatja a futást.
 - **Frissítés kézzel** (2026-12-23): az Importálás oldal „Frissítés most” gombja (a helyi hídon át, `POST /lightyear`; csak ahol a `/health` `lightyear: true`) és a bot `/lightyear` parancsa
   ugyanazt a `lightyear-sync` jobot indítja az ütemezőben, tehát két futás nem fedheti át egymást (`scripts/notify/lightyear/manual.ts`). A job a `.notify/lightyear-outcome.json`-ba írja a végét (erre vár a híd;
-  egy már futó jobot kivár és újat indít, mert az a vásárlás előtt kérdezhetett), a `/lightyear` kérését (`lightyear-request.json`) a job válaszolja meg. Az eltérés csak egy óra elteltével számít újabb ellenőrzésnek.
+  egy már futó jobot kivár és újat indít, mert az a vásárlás előtt kérdezhetett), a `/lightyear` kérését (`lightyear-request.json`) az utána induló futás válaszolja meg (ha épp fut egy korábbi, a parancs 30 mp-ig vár, utána a `tick` indítja az újat). Az eltérés csak egy óra elteltével számít újabb ellenőrzésnek.
 - **Átállás (CSV helyett): kivágás + hozzáadás, NEM csere.** A szinkron nem ismer tranzakció-tombstone-t, és a helyi példány nyer az egyesítésben, ezért a már meglévő tételeket
   nem írjuk át és nem töröljük (egy másik eszköz visszahozná). Az `Account.lightyearId` + `lightyearFrom` (határidő) bekapcsolása után a határ utáni tevékenységek jönnek az API-ból
   (`src/lib/lightyearMap.ts` `planFeed`, determinisztikus id-kkel, így az app, a bot és minden eszköz ugyanazt építi). A bekapcsolást az Import oldali panel (`LightyearPanel`)

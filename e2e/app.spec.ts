@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { addDaysIso } from "../src/lib/day";
 import {
   CASHFLOW_CATEGORIES,
   CASHFLOW_ITEM_TEXTS,
@@ -1530,8 +1531,10 @@ test.describe("Lightyear refresh through the local bridge", () => {
   test("the comparison is folded, a lasting difference warns; the chart's legend does not cover the list", async ({ page }) => {
     await openSeeded(page, { sync: true });
     // A value far from the app's on every day: the list under the chart has rows.
-    const days = Array.from({ length: 20 }, (_, i) => [`2026-09-${String(i + 1).padStart(2, "0")}`, 1000 + i]);
-    const withHistory = { ...file("2026-10-02T10:00:00.000Z"), history: { "ly-1": days } };
+    const days = Array.from({ length: 20 }, (_, i) => [addDaysIso("2026-09-24", i), 1000 + i]);
+    const one = file("2026-10-02T10:00:00.000Z");
+    // The app counts in forints: a euro account has nothing to be compared with.
+    const withHistory = { ...one, accounts: [...one.accounts, { ...one.accounts[0], id: "ly-2", name: "Teszt euró", currency: "EUR" }], history: { "ly-1": days, "ly-2": days } };
     await page.route(/api\.github\.com\/repos\/teszt\/adat\/contents\//, (r) =>
       new URL(r.request().url()).pathname.endsWith("/broker/lightyear.json")
         ? r.fulfill({ json: { sha: "s", content: Buffer.from(JSON.stringify(withHistory), "utf8").toString("base64") } })
@@ -1539,7 +1542,10 @@ test.describe("Lightyear refresh through the local bridge", () => {
     );
     await show(page, "/import");
     const panel = page.locator("#lightyear-auto");
-    await panel.getByRole("combobox").selectOption({ label: "Lightyear TBSZ 2026 (LY-TESZT26)" });
+    await panel.getByRole("combobox").first().selectOption({ label: "Lightyear TBSZ 2026 (LY-TESZT26)" });
+    await panel.getByRole("combobox").last().selectOption({ label: "Lightyear TBSZ 2025 (LY-TESZT25)" });
+    await expect(panel.getByText("Teszt euró")).toBeVisible();
+    await expect(panel.getByRole("button", { name: "Ellenőrzés a Lightyear záróértékeivel" })).toHaveCount(1);
     await expect(panel).toContainText(/Az app értéke \d+ napja 1%-nál jobban eltér/);
     await expect(page.getByTestId("lightyear-history-chart")).toHaveCount(0);
     await panel.getByRole("button", { name: "Ellenőrzés a Lightyear záróértékeivel" }).click();

@@ -13,7 +13,6 @@
 // What has been sent already lives in .notify/state.json (state.ts).
 
 import { execFile } from "node:child_process";
-import { rmSync } from "node:fs";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 import { NOTIFY_DIR, forHolding, loadEnv, newsGithubToken, type NotifyEnv } from "./env";
@@ -62,7 +61,7 @@ import { consolidatedHoldings } from "../../src/lib/portfolio";
 import { CASHFLOW_JOB, runCashflowJob, type CashflowJobDeps } from "./cashflow/job";
 import { runPocketPilotExport } from "./cashflow/pocketpilot";
 import { LIGHTYEAR_JOB, runLightyearJob, type LightyearJobDeps, type LightyearRun } from "./lightyear/job";
-import { dropRequest, requestReply, saveOutcome, syncNow, syncReply, takeRequest, type ManualFiles } from "./lightyear/manual";
+import { dropRequest, removeFile, requestAlive, requestReply, saveOutcome, startForRequest, syncNow, syncReply, takeRequest, type ManualFiles, type SyncNowDeps } from "./lightyear/manual";
 import { LightyearFetchError } from "./lightyear/collect";
 import { fetchLightyear } from "./lightyear/fetch";
 import {
@@ -195,7 +194,7 @@ export interface Deps {
   /** The Lightyear connector's data → the sync repo (lightyear/). */
   lightyear?: () => LightyearJobDeps;
   /** Runs started by hand (/lightyear, the app's button): the files they and the job meet in, and the bot's stale copy to drop. */
-  lightyearManual?: ManualFiles & { dropCache?: () => void };
+  lightyearManual?: ManualFiles & { dropCache?: () => void; sleep?: SyncNowDeps["sleep"] };
   /** Called with each request before it is handled (run_id and job deadline of the AI calls). */
   bindRequest?: (req: HubRequest) => void;
   /** SVG → PNG for /chart (default: headless Chromium); a test seam. */
@@ -315,7 +314,7 @@ export function defaultDeps(): Deps {
     lightyearManual: {
       outcome: resolve(NOTIFY_DIR, "lightyear-outcome.json"),
       request: resolve(NOTIFY_DIR, "lightyear-request.json"),
-      dropCache: () => rmSync(resolve(NOTIFY_DIR, "lightyear-cache.json"), { force: true }),
+      dropCache: () => removeFile(resolve(NOTIFY_DIR, "lightyear-cache.json")),
     },
     runJob: hubRunJob,
     profile: () => loadProfile(),
@@ -1164,10 +1163,19 @@ async function lightyearJob(deps: Deps): Promise<HubResponse> {
     if (!(e instanceof LightyearFetchError)) console.error((e as Error).stack ?? e);
     run = { error: e instanceof LightyearFetchError ? `Lightyear: ${e.message}` : (e as Error).message };
   }
-  if (run.wrote) manual?.dropCache?.();
+  // The upload is done: a file that can't be written must not turn it into a failed run, nor lose its messages.
+  const quietly = <T,>(what: string, act: () => T): T | undefined => {
+    try {
+      return act();
+    } catch (e) {
+      console.error(`lightyear ${what}:`, (e as Error).message);
+      return undefined;
+    }
+  };
+  if (run.wrote) quietly("cache", () => manual?.dropCache?.());
   // Whoever asked for it gets an answer, also when nothing is new or the run failed.
-  const asked = manual ? takeRequest(manual, new Date()) : false;
-  if (manual) saveOutcome(manual, { startedAt: startedAt.toISOString(), ok: !run.error, ...(run.error ? { error: run.error } : {}), wrote: run.wrote === true });
+  const asked = manual ? quietly("request", () => takeRequest(manual, startedAt)) === true : false;
+  if (manual) quietly("outcome", () => saveOutcome(manual, { startedAt: startedAt.toISOString(), ok: !run.error, ...(run.error ? { error: run.error } : {}), wrote: run.wrote === true }));
   const messages = [...(asked ? [msg(esc(syncReply(run)), true)] : []), ...(run.message ? [msg(esc(run.message))] : [])];
   return run.error ? { ...fail(run.error), messages } : { v: 1, messages };
 }
@@ -1177,15 +1185,25 @@ async function lightyearAsk(deps: Deps): Promise<HubResponse> {
   if (!deps.lightyear || !deps.lightyearManual || !deps.runJob) return fail("A Lightyear-szinkron nincs beállítva.");
   requestReply(deps.lightyearManual, new Date());
   try {
-    const r = await deps.runJob(LIGHTYEAR_JOB);
+    const started = await startForRequest({ runJob: deps.runJob, files: deps.lightyearManual, sleep: deps.lightyearManual.sleep });
     return {
       v: 1,
-      status: r === "started" ? "started" : "pending",
-      messages: [msg(r === "started" ? "🔄 Lekérem a Lightyear adatait… (kb. fél perc, küldöm)" : "🔄 Már fut egy Lightyear-szinkron, küldöm az eredményét.")],
+      status: started ? "started" : "pending",
+      messages: [msg(started ? "🔄 Lekérem a Lightyear adatait… (kb. fél perc, küldöm)" : "🔄 Még fut egy korábbi Lightyear-szinkron, utána új lekérés indul (pár perc, küldöm).")],
     };
   } catch (e) {
     dropRequest(deps.lightyearManual);
     return fail((e as Error).message);
+  }
+}
+
+/** A /lightyear that found a long run under way still waits for its own: the tick starts it. */
+async function resumeLightyear(deps: Deps): Promise<void> {
+  if (!deps.lightyearManual || !deps.runJob || !requestAlive(deps.lightyearManual, new Date())) return;
+  try {
+    await deps.runJob(LIGHTYEAR_JOB);
+  } catch (e) {
+    console.error("lightyear: job start failed:", (e as Error).message);
   }
 }
 
@@ -1269,6 +1287,7 @@ export function alertMessages(fresh: Alert[]): HubMessage[] {
 }
 
 async function tick(deps: Deps): Promise<HubResponse> {
+  await resumeLightyear(deps);
   let ctx: Context;
   try {
     ctx = await deps.load();
