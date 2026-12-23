@@ -234,7 +234,7 @@ function AccountRow({ file, ly, suggestion, accounts }: { file: RemoteLightyearF
             <div key={d.date} className="flex justify-between gap-3 text-xs">
               <span>{formatDate(d.date)}</span>
               <span>
-                <Amt>{formatMoney(d.app, "HUF")}</Amt> az appban, <Amt>{formatMoney(d.lightyear, "HUF")}</Amt> a Lightyearben ({(d.pct * 100).toFixed(1)}%)
+                <Amt>{formatMoney(d.app, "HUF")}</Amt> az appban, <Amt>{formatMoney(d.lightyear, "HUF")}</Amt> a Lightyearben ({Number.isFinite(d.pct) ? `${(d.pct * 100).toFixed(1)}%` : "csak az appban"})
               </span>
             </div>
           ))}

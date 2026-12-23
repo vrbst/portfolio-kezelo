@@ -51,6 +51,12 @@ describe("a lasting difference", () => {
     // A sale the app does not know: the difference goes on, also long after.
     const missing = compareHistory(d.map((date) => pt(date, 103_000)), ly.map(([date, v]) => [date, v * 100]));
     expect(missing.streak).toBe(8);
+    // The count, the list and the chart say the same as the warning, also when Lightyear was empty all along.
+    expect(missing.compared).toBe(8);
+    expect(missing.off).toHaveLength(8);
+    const empty = compareHistory(d.map((date) => pt(date, 103_000)), d.map((date) => [date, 0]));
+    expect([empty.compared, empty.off.length, empty.streak]).toEqual([8, 8, 8]);
+    expect(historyChartData(d.map((date) => pt(date, 103_000)), d.map((date) => [date, 0])).every((p) => p.off)).toBe(true);
     expect(lastingDifference(missing, "2026-09-09")).toBe(8);
   });
   it("is worth a warning from five days on, and only while it is fresh", () => {
