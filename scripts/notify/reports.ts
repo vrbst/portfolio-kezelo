@@ -60,6 +60,7 @@ import {
   leftoverNeeds,
   leftoverReply,
   leftoverStatusLines,
+  offerText,
   recordedLeftover,
   type LeftoverMonth,
   type LeftoverNeeds,
@@ -67,6 +68,7 @@ import {
 import { effectiveMonthLabel } from "../../src/lib/goals";
 import { loadActiveSavingsGoals } from "../../src/lib/savings";
 import { portfolioLiquidation } from "../../src/lib/liquidation";
+import { leftoverOffer, loadCashflow } from "../../src/lib/cashflow";
 import type { Context } from "./data";
 import type { NightlyAnalysis } from "../../src/lib/aiAnalysis";
 import { weeklyAiLine } from "./aiUsage";
@@ -854,6 +856,7 @@ export function appRecordedLeftover(ctx: Context, m: LeftoverMonth) {
  */
 export function leftoverPromptText(ctx: Context, done?: string): string {
   const { ln, budgetHuf } = leftoverOf(ctx);
+  const offer = leftoverOffer(loadCashflow(), ln.month.key);
   const lines = [
     `🐷 <b>Hónap vége – ${esc(ln.month.label)}</b>`,
     ...leftoverStatusLines(ln, budgetHuf).map(esc),
@@ -862,6 +865,9 @@ export function leftoverPromptText(ctx: Context, done?: string): string {
   if (done) lines.push(`✅ A hónap maradékát már rögzítetted (${esc(done)}).`);
   else
     lines.push(
+      ...(offer
+        ? [`A PocketPilot szerint <b>${ft(offer.huf)}</b> maradt (${esc(offerText(offer))}). Elosztás: <code>/maradek ${offer.huf}</code>`]
+        : []),
       "Maradt pénz ebben a hónapban? Írd meg az összeget, pl. <code>/maradek 50000</code>, és megmondom, mire menjen.",
     );
   return lines.join("\n");

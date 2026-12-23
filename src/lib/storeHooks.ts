@@ -110,12 +110,14 @@ import {
 import {
   applySkips,
   emergencyReserve,
+  leftoverOffer,
   loadCashflow,
   loadCashflowSettings,
   loadCashflowSkips,
   type CashflowMonth,
   type CashflowSettings,
   type CashflowSkip,
+  type LeftoverOffer,
 } from "./cashflow";
 import {
   accountContext,
@@ -131,7 +133,7 @@ import {
   type MonthlyPlan,
   type PlanNeed,
 } from "./monthlyPlan";
-import { buildLeftoverPlan, leftoverNeeds, type LeftoverNeeds } from "./leftover";
+import { buildLeftoverPlan, leftoverAlerts, leftoverMonth, leftoverNeeds, type LeftoverNeeds } from "./leftover";
 
 /**
  * Shared, identity-keyed memo: every component that calls usePortfolioSummary
@@ -323,6 +325,7 @@ const cachedAlerts = sharedMemo(
       reserveConflicts(savingsGoals, transactions, new Map(instruments.map((i) => [i.key, i])), fx),
     ),
     ...(cashflow.remind ? cashflowImportAlerts(cashflowMonths, day) : []),
+    ...leftoverAlerts((m) => leftoverOffer(cashflowMonths, m), reminders, new Date(`${day}T12:00:00`)),
     ...statementAlerts(unmatchedBrokerFlows(brokerFlows, accounts, transactions)),
     ...refillAlerts(refills, budgetHuf),
   ],
@@ -966,6 +969,12 @@ export function usePlanOrder(): PlanOrder {
 /** Monthly income / spending sums imported from 1Money. */
 export function useCashflow(): CashflowMonth[] {
   return usePref(loadCashflow);
+}
+
+/** What PocketPilot says is left of the closing month (see leftoverMonth); undefined until it is closed. */
+export function useLeftoverOffer(): LeftoverOffer | undefined {
+  const day = useToday();
+  return leftoverOffer(useCashflow(), leftoverMonth(new Date(`${day}T12:00:00`)).key);
 }
 
 /** The bank's broker rows (PocketPilot), for the "upload the statement" to-dos. */

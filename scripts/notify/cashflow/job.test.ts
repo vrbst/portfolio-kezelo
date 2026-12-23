@@ -76,6 +76,19 @@ describe("the PocketPilot cash flow job", () => {
     expect(parseRemoteCashflow(store.files[REMOTE_CASHFLOW_PATH]).monthStarts).toEqual({ "2027-01": "2026-12-23" });
   });
 
+  it("puts only the month's sum of the money put aside in the file, in forints", async () => {
+    data = exportOf({
+      saved: [
+        { day: "2026-11-07", month: "2026-11", currency: "HUF", amountMinor: "100000" },
+        { day: "2026-11-09", month: "2026-11", currency: "EUR", amountMinor: "-100" },
+      ],
+    });
+    await runCashflowJob(deps, at(30, 9));
+    const text = store.files[REMOTE_CASHFLOW_PATH];
+    expect(parseRemoteCashflow(text).months.map((m) => [m.month, m.saved])).toEqual([["2026-11", 500], ["2026-12", 0]]);
+    expect(JSON.parse(text)).not.toHaveProperty("saved");
+  });
+
   it("uploads only a change, and announces a closed month once", async () => {
     expect((await runCashflowJob(deps, at(30, 9))).message).toContain("2026. november");
     store.writes.length = 0;

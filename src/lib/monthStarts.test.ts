@@ -27,7 +27,8 @@ describe("a month's first day chosen in PocketPilot", () => {
     setMonthStarts({ "2027-01": "2027-01-05" });
     expect(["2026-12-31", "2027-01-04", "2027-01-05"].map(effectiveMonthKey)).toEqual(["2026-12", "2026-12", "2027-01"]);
     expect(paydayList(noon("2027-01-02"), noon("2027-01-31").getTime())).toEqual(["2027-01-05", "2027-01-29"]);
-    expect([leftoverMonth(noon("2027-01-05")).key, leftoverMonth(noon("2027-01-06")).key]).toEqual(["2026-12", "2027-01"]);
+    // A week to decide after the payday.
+    expect([leftoverMonth(noon("2027-01-12")).key, leftoverMonth(noon("2027-01-13")).key]).toEqual(["2026-12", "2027-01"]);
   });
 
   it("the leftover closes on the chosen day", () => {

@@ -4,6 +4,7 @@ import { ArrowDown, ArrowUp, BellPlus, CalendarCheck, PiggyBank } from "lucide-r
 import {
   usePortfolio,
   useIncomeQueue,
+  useLeftoverOffer,
   useLeftoverPlan,
   useLeftoverSettings,
   useMonthlyBudget,
@@ -14,6 +15,7 @@ import {
   leftoverStatusLines,
   leftoverTextLines,
   leftoverTitle,
+  offerText,
   recordedLeftover,
 } from "../lib/leftover";
 import { CouponWarning } from "./IncomeQueue";
@@ -390,7 +392,8 @@ function PlanBody({
  */
 function LeftoverSection() {
   const [amountRaw, setAmountRaw] = useState<string | null>(null);
-  const amount = amountRaw != null ? Number(amountRaw) || 0 : 0;
+  const offer = useLeftoverOffer();
+  const amount = amountRaw != null ? Number(amountRaw) || 0 : (offer?.huf ?? 0);
   const { plan, leftover, budgetHuf } = useLeftoverPlan(amount);
   const settings = useLeftoverSettings();
   const addReminder = usePortfolio((s) => s.addReminder);
@@ -426,7 +429,7 @@ function LeftoverSection() {
       {(open || isPayday) && (
         <div className="mt-2">
           <p className="mb-2 flex items-center gap-1.5 text-xs text-[var(--color-muted)]">
-            Ha kevesebbet költöttél, írd be, mennyi maradt.
+            {offer ? "A PocketPilotból kiszámolva; átírhatod." : "Ha kevesebbet költöttél, írd be, mennyi maradt."}
             <InfoTip>
               Előbb a hónap még hiányzó célrészei kapnak (a Havi terv
               sorrendjében)
@@ -445,6 +448,11 @@ function LeftoverSection() {
           {recorded && (
             <p className="mb-2 text-xs text-[var(--color-positive)]">
               Erre a hónapra már rögzítettél maradékot: „{recorded.title}”.
+            </p>
+          )}
+          {offer && (
+            <p className="mb-2 text-xs text-[var(--color-muted)]">
+              <PrivateText amounts text={`${month.label}: ${offerText(offer)}`} />
             </p>
           )}
           <div className="mb-2 flex flex-wrap items-center gap-2 text-sm">

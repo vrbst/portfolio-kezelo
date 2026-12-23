@@ -300,6 +300,42 @@ test.describe("cash flow page (1Money)", () => {
     expect(errors).toEqual([]);
   });
 
+  test("a closed month with money left raises a to-do and fills in the leftover", async ({ page }) => {
+    const errors = await openSeeded(page, { sync: true });
+    // November starts today (the 14th, chosen in PocketPilot), so October is closed.
+    const file = {
+      version: 2,
+      generatedAt: "2026-10-14T07:10:00.000Z",
+      months: [{ month: "2026-10", end: "2026-10-13", saved: 200000 }],
+      monthStarts: { "2026-11": "2026-10-14" },
+      broker: [],
+      categories: ["Teszt-Lakás", "Teszt-Fizetés"],
+      accounts: ["Teszt-Bank"],
+      items: [
+        ["pp:1", "2026-10-03", 0, 0, 0, 0, 300000],
+        ["pp:2", "2026-09-30", 0, 1, 1, 0, 545678],
+      ],
+    };
+    await page.route(/api\.github\.com\/repos\/teszt\/adat\/contents\//, (r) =>
+      new URL(r.request().url()).pathname.endsWith("/cashflow/pocketpilot.json")
+        ? r.fulfill({ json: { sha: "s", content: Buffer.from(JSON.stringify(file), "utf8").toString("base64") } })
+        : r.fulfill({ status: 404, body: "" }),
+    );
+    await page.reload();
+    await show(page, "/alerts");
+    const main = page.locator("main");
+    await expect(main).toContainText(/45\s678\sFt maradt befektetésre – 2026\. október/);
+    await show(page, "/goals");
+    await expect(main).toContainText("Maradt pénz a hónapból? — 2026. október");
+    await expect(main).toContainText("A PocketPilotból kiszámolva; átírhatod.");
+    // Recorded: decided, so the to-do is gone.
+    await main.getByRole("button", { name: "Rögzítés tervezett tranzakcióként" }).last().click();
+    await expect(main).toContainText("Erre a hónapra már rögzítettél maradékot");
+    await show(page, "/alerts");
+    await expect(main).toContainText(/Teljesült\(1\)45\s678\sFt maradt befektetésre/);
+    expect(errors).toEqual([]);
+  });
+
   test("a category can be left out of the averages", async ({ page }) => {
     await openSeeded(page);
     await show(page, "/cashflow");

@@ -1,0 +1,46 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { leftoverOffer, type CashflowMonth } from "./cashflow";
+import { leftoverAlerts, leftoverMonth, leftoverTitle } from "./leftover";
+import { setMonthStarts } from "./monthStarts";
+import type { Reminder } from "./alerts";
+
+// Invented numbers.
+const month = (over: Partial<CashflowMonth> = {}): CashflowMonth => ({
+  month: "2026-12",
+  income: 500_000,
+  expense: 300_000,
+  incomeBy: {},
+  expenseBy: {},
+  through: "2026-12-22",
+  end: "2026-12-22",
+  importedAt: "2026-12-23T08:00:00.000Z",
+  source: "pocketpilot",
+  saved: 150_000,
+  ...over,
+});
+const noon = (day: string) => new Date(`${day}T12:00:00`);
+
+describe("the leftover offered from PocketPilot", () => {
+  afterEach(() => void setMonthStarts({}));
+
+  it("is income − spending − put aside, of a closed month only", () => {
+    expect(leftoverOffer([month()], "2026-12")?.huf).toBe(50_000);
+    expect(leftoverOffer([month({ saved: -20_000 })], "2026-12")?.huf).toBe(220_000);
+    expect(leftoverOffer([month({ saved: 400_000 })], "2026-12")?.huf).toBe(0);
+    for (const m of [month({ through: "2026-12-20" }), month({ saved: undefined }), month({ source: undefined })])
+      expect(leftoverOffer([m], "2026-12")).toBeUndefined();
+    expect(leftoverOffer([month()], "2026-11")).toBeUndefined();
+  });
+
+  it("raises one to-do from the payday until it is recorded or a week is over", () => {
+    setMonthStarts({ "2027-01": "2026-12-28" });
+    const alerts = (day: string, reminders: Reminder[] = [], m = month()) =>
+      leftoverAlerts((k) => leftoverOffer([m], k), reminders, noon(day)).map((a) => a.id);
+    expect(alerts("2026-12-27")).toEqual([]);
+    for (const day of ["2026-12-28", "2026-12-31", "2027-01-04"]) expect(alerts(day)).toEqual(["leftover:2026-12"]);
+    expect(alerts("2027-01-05")).toEqual([]);
+    expect(alerts("2026-12-28", [], month({ saved: 199_500 }))).toEqual([]);
+    const done: Reminder = { id: "x", createdAt: "", severity: "info", title: leftoverTitle(leftoverMonth(noon("2026-12-28")), 50_000) };
+    expect(alerts("2026-12-28", [done])).toEqual([]);
+  });
+});

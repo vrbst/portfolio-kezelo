@@ -13,7 +13,7 @@
 // Pure: the Havi terv panel and the Telegram bot (/maradek) both read it.
 
 import type { Account, Instrument, Transaction } from "./model";
-import type { Reminder } from "./alerts";
+import type { Alert, Reminder } from "./alerts";
 import type { PriceMap } from "./portfolio";
 import type { Goal } from "./goals";
 import type { RefillGoal } from "./refillStore";
@@ -37,6 +37,8 @@ import {
 } from "./monthlyPlan";
 import type { LeftoverSettings } from "./planPrefs";
 import { formatMoney } from "./format";
+import { addDaysIso } from "./day";
+import type { LeftoverOffer } from "./cashflow";
 
 export interface LeftoverMonth {
   year: number;
@@ -69,10 +71,13 @@ function monthOf(year: number, month0: number): LeftoverMonth {
  * and after its last working day the app already books buys to the next
  * month (see effectiveMonth) — the leftover still belongs to this one. With
  * a payday chosen for early in the next month, the old one closes that day.
+ * The old month stays for DECIDE_DAYS after its payday, so there is time to decide.
  */
+const DECIDE_DAYS = 7;
+
 export function leftoverMonth(now: Date): LeftoverMonth {
   const prev = monthOf(now.getFullYear(), now.getMonth() - 1);
-  return ymd(now) <= prev.payday ? prev : monthOf(now.getFullYear(), now.getMonth());
+  return ymd(now) <= addDaysIso(prev.payday, DECIDE_DAYS) ? prev : monthOf(now.getFullYear(), now.getMonth());
 }
 
 /** The month after `m`. */
@@ -92,6 +97,40 @@ export function leftoverRefs(now: Date): { close: Date; next: Date } {
     close: onPayday ? new Date(payday.getFullYear(), payday.getMonth(), payday.getDate() - 1, 12) : now,
     next: onPayday ? now : payday,
   };
+}
+
+/** Below this there is nothing worth deciding about. */
+export const OFFER_MIN_HUF = 1000;
+
+/** "bevétel 100 Ft − kiadás 60 Ft − félretéve 30 Ft". */
+export const offerText = (o: LeftoverOffer): string =>
+  `bevétel ${formatMoney(o.income)} − kiadás ${formatMoney(o.expense)} − ${
+    o.saved >= 0 ? `félretéve ${formatMoney(o.saved)}` : `félretéve −${formatMoney(-o.saved)}`
+  }`;
+
+/**
+ * The to-do of a closed month with money left: decide where it goes. It
+ * fulfils itself when the split is recorded (or when the window is over).
+ */
+export function leftoverAlerts(
+  offerOf: (month: string) => LeftoverOffer | undefined,
+  reminders: Reminder[],
+  now: Date,
+): Alert[] {
+  const m = leftoverMonth(now);
+  if (ymd(now) < m.payday || recordedLeftover(reminders, m)) return [];
+  const offer = offerOf(m.key);
+  if (!offer || offer.huf < OFFER_MIN_HUF) return [];
+  return [
+    {
+      id: `leftover:${m.key}`,
+      severity: "medium",
+      title: `${formatMoney(offer.huf)} maradt befektetésre – ${m.label}`,
+      detail: `Lezárult a hónap: ${offerText(offer)}. Döntsd el, mire menjen: a Havi terv „Maradt pénz a hónapból?” részében ott az elosztás.`,
+      to: "/goals",
+      actionLabel: "Elosztás",
+    },
+  ];
 }
 
 // ---- Recorded plans --------------------------------------------------------

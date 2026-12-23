@@ -21,6 +21,8 @@ export interface CashflowMonth {
   importedAt: string;
   /** The month's last day when it is not the calendar one (a payday month). */
   end?: string;
+  /** Forints put aside in the month, minus what came back (PocketPilot); not part of income or expense. */
+  saved?: number;
   /** Unset = an 1Money export. */
   source?: "pocketpilot";
 }
@@ -301,6 +303,26 @@ export function monthLabel(month: string, long = false): string {
 
 /** The data reaches the month's end — nothing more will be added to it. */
 export const isComplete = (m: CashflowMonth): boolean => m.through >= (m.end ?? monthEnd(m.month));
+
+export interface LeftoverOffer {
+  /** What can still be invested of the month: income − spending − put aside, never below 0. */
+  huf: number;
+  income: number;
+  expense: number;
+  saved: number;
+}
+
+/**
+ * The leftover of a CLOSED month by PocketPilot, or undefined when it can't
+ * be known yet. All the money counts: nothing excluded or taken out by hand
+ * (those shape the averages, not what is on the account).
+ */
+export function leftoverOffer(months: CashflowMonth[], month: string): LeftoverOffer | undefined {
+  const m = months.find((x) => x.month === month);
+  if (!m || m.source !== "pocketpilot" || m.saved === undefined || !isComplete(m)) return undefined;
+  const { income, expense, saved } = m;
+  return { huf: Math.max(0, Math.floor(income - expense - saved)), income, expense, saved };
+}
 
 export type CashflowSums = Pick<CashflowMonth, "month" | "income" | "expense" | "incomeBy" | "expenseBy">;
 

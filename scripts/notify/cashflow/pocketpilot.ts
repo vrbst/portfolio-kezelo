@@ -21,6 +21,8 @@ export interface PocketPilotExport {
   months: { month: string; start: string; end: string; through: string }[];
   /** First days the owner chose for a month; missing from an older PocketPilot. */
   monthStarts?: MonthStarts;
+  /** Money put aside per day and currency, signed (negative: it came back); missing from an older PocketPilot. Only its monthly sum goes on. */
+  saved?: { day: string; month: string; currency: string; amountMinor: string }[];
   /** Booked rows to or from a broker (whose name PocketPilot saw; it is not passed on). */
   broker: { id: string; day: string; broker: Broker; out: boolean; amountMinor: string; currency: string }[];
   items: {
@@ -57,6 +59,7 @@ export function validateExport(raw: unknown): PocketPilotExport {
     typeof e.covered !== "boolean" ||
     !Array.isArray(e.months) ||
     (e.monthStarts !== undefined && !isMonthStarts(e.monthStarts)) ||
+    (e.saved !== undefined && !(Array.isArray(e.saved) && e.saved.every((s) => /^-?\d+$/.test(s?.amountMinor)))) ||
     !Array.isArray(e.items) ||
     !e.items.every((i) => /^\d+$/.test(i?.amountMinor) && (i.kind === "income" || i.kind === "expense"))
   )
@@ -95,15 +98,21 @@ function rateOn(rates: Rates, currency: string, day: string): number {
 }
 
 export const foreignCurrencies = (e: PocketPilotExport): string[] =>
-  [...new Set(e.items.map((i) => i.currency))].filter((c) => c !== "HUF").sort();
+  [...new Set([...e.items, ...(e.saved ?? [])].map((i) => i.currency))].filter((c) => c !== "HUF").sort();
 
 export function toRemoteFile(e: PocketPilotExport, rates: Rates): RemoteCashflowFile {
+  const inHuf = (r: { amountMinor: string; currency: string; day: string }) => {
+    const amount = Number(r.amountMinor) / 100;
+    return r.currency === "HUF" ? amount : amount * rateOn(rates, r.currency, r.day);
+  };
+  const { saved } = e;
   return buildRemoteCashflow(
     e.generatedAt,
-    e.months,
+    saved
+      ? e.months.map((m) => ({ ...m, saved: Math.round(saved.filter((s) => s.month === m.month).reduce((sum, s) => sum + inHuf(s), 0)) }))
+      : e.months,
     e.items.map((i) => {
-      const amount = Number(i.amountMinor) / 100;
-      const huf = i.currency === "HUF" ? amount : amount * rateOn(rates, i.currency, i.day);
+      const huf = inHuf(i);
       return {
         // Prefixed: never equal to an 1Money item's id.
         id: `pp:${i.id}`,
