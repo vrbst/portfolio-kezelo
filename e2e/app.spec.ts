@@ -1527,6 +1527,24 @@ test.describe("Lightyear refresh through the local bridge", () => {
     expect(errors).toEqual([]);
   });
 
+  test("the chart's legend is in its own row: the list of days starts below it", async ({ page }) => {
+    await openSeeded(page, { sync: true });
+    // A value far from the app's on every day: the list under the chart has rows.
+    const days = Array.from({ length: 20 }, (_, i) => [`2026-09-${String(i + 1).padStart(2, "0")}`, 1000 + i]);
+    const withHistory = { ...file("2026-10-02T10:00:00.000Z"), history: { "ly-1": days } };
+    await page.route(/api\.github\.com\/repos\/teszt\/adat\/contents\//, (r) =>
+      new URL(r.request().url()).pathname.endsWith("/broker/lightyear.json")
+        ? r.fulfill({ json: { sha: "s", content: Buffer.from(JSON.stringify(withHistory), "utf8").toString("base64") } })
+        : r.fulfill({ status: 404, body: "" }),
+    );
+    await show(page, "/import");
+    const panel = page.locator("#lightyear-auto");
+    await panel.getByRole("combobox").selectOption({ label: "Lightyear TBSZ 2026 (LY-TESZT26)" });
+    const legend = (await panel.getByText("1%-nál nagyobb eltérés").boundingBox())!;
+    const row = (await panel.getByText(/az appban, .* a Lightyearben/).first().boundingBox())!;
+    expect(row.y).toBeGreaterThanOrEqual(legend.y + legend.height - 1);
+  });
+
   test("no button without a bridge that can do it", async ({ page }) => {
     await setup(page, { chat: true });
     await expect(page.getByRole("button", { name: "Frissítés most" })).toHaveCount(0);
