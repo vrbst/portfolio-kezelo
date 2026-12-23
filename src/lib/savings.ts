@@ -53,7 +53,7 @@ import {
   isBondCoupon,
   splitAmongGoals,
 } from "./incomeClaims";
-import { txDay } from "./day";
+import { addDaysIso, txDay } from "./day";
 import { paydayOf } from "./monthStarts";
 import type { PlannedSale } from "./refillStore";
 
@@ -728,13 +728,19 @@ function inEffectiveMonth(
   return em.year === eff.year && em.month0 === eff.month0;
 }
 
+/** Money put back into a goal this many days after a sale refills the sale: a swap, not a new saving. */
+const SWAP_DAYS = 7;
+
 /**
  * What went into a goal in the CURRENT effective month, and what was taken out
- * of the money it already had. Day by day (a swap of series on one day is
- * neither): a sale first undoes the month's earlier buys, and only what it takes
- * beyond them is a withdrawal. A withdrawal is not a negative saving: it raises
- * the gap, which the remaining months share (see monthlyNeededHuf). Cash set
- * aside by hand counts like a buy.
+ * of the money it already had. Day by day: a sale first undoes the month's
+ * earlier buys, and only what it takes beyond them is a withdrawal. A buy first
+ * refills the withdrawals of the last SWAP_DAYS days (another series bought, or
+ * the price set aside, a few days after the sale), the rest is saving. A
+ * withdrawal is not a negative saving: it raises the gap, which the remaining
+ * months share (see monthlyNeededHuf). Cash set aside by hand counts like a buy.
+ * `assignedOnly` leaves out the same-type series not assigned to the goal: they
+ * count as this month's saving, but are not in the goal's value.
  */
 function monthFlow(
   goal: SavingsGoal,
@@ -742,6 +748,7 @@ function monthFlow(
   instruments: Map<string, Instrument>,
   fx: Record<string, number>,
   now: Date,
+  assignedOnly = false,
 ): { savedHuf: number; withdrawnHuf: number } {
   const byDay = new Map<string, number>();
   const add = (day: string, huf: number) => byDay.set(day, (byDay.get(day) ?? 0) + huf);
@@ -751,21 +758,30 @@ function monthFlow(
     const isTrade = goalTradeMatcher(goal, instruments);
     for (const t of txs) {
       if (!isTrade(t) || !inEffectiveMonth(t, eff)) continue;
+      if (assignedOnly && !goal.instrumentKeys.includes(t.instrumentKey!)) continue;
       const huf = tradeHufAtCost(t, fxHistory, fx);
       add(txDay(t.date), t.type === "buy" ? huf : -huf);
     }
   }
   for (const r of reservesThisMonth(goal, now)) add(r.date, r.amountHuf);
   let savedHuf = 0;
-  let withdrawnHuf = 0;
-  for (const [, huf] of [...byDay].sort(([x], [y]) => x.localeCompare(y))) {
-    savedHuf += huf;
+  const taken: { day: string; huf: number }[] = [];
+  for (const [day, huf] of [...byDay].sort(([x], [y]) => x.localeCompare(y))) {
+    let left = huf;
+    if (left > 0)
+      for (const w of taken) {
+        if (addDaysIso(w.day, SWAP_DAYS) < day) continue;
+        const back = Math.min(w.huf, left);
+        w.huf -= back;
+        left -= back;
+      }
+    savedHuf += left;
     if (savedHuf < 0) {
-      withdrawnHuf -= savedHuf;
+      taken.push({ day, huf: -savedHuf });
       savedHuf = 0;
     }
   }
-  return { savedHuf, withdrawnHuf };
+  return { savedHuf, withdrawnHuf: taken.reduce((a, w) => a + w.huf, 0) };
 }
 
 function parseDateMs(iso: string): number {
@@ -1187,8 +1203,9 @@ export function computeSavingsProgress(
     // the remaining months have to fill, this one included: valued like the
     // position itself (what is missing now, this month's savings left out).
     const flow = monthFlow(goal, txs, instruments, fx, now);
+    const own = monthFlow(goal, txs, instruments, fx, now, true);
     const takenOutHuf =
-      flow.withdrawnHuf > 0 ? Math.max(0, assignedStart - (assignedValueHuf - flow.savedHuf)) : 0;
+      own.withdrawnHuf > 0 ? Math.max(0, assignedStart - (assignedValueHuf - own.savedHuf)) : 0;
     const gapAtMonthStart = Math.max(
       0,
       targetHuf - (assignedStart - takenOutHuf + couponsHuf + creditedThisMonth),
