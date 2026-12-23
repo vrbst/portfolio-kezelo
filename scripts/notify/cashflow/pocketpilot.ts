@@ -23,6 +23,8 @@ export interface PocketPilotExport {
   monthStarts?: MonthStarts;
   /** Money put aside per day and currency, signed (negative: it came back); missing from an older PocketPilot. Only its monthly sum goes on. */
   saved?: { day: string; month: string; currency: string; amountMinor: string }[];
+  /** The bank accounts' money when the last month closed, by currency; only its forint sum goes on. */
+  closing?: { month: string; day: string; balances: { currency: string; amountMinor: string }[] };
   /** Booked rows to or from a broker (whose name PocketPilot saw; it is not passed on). */
   broker: { id: string; day: string; broker: Broker; out: boolean; amountMinor: string; currency: string }[];
   items: {
@@ -60,6 +62,7 @@ export function validateExport(raw: unknown): PocketPilotExport {
     !Array.isArray(e.months) ||
     (e.monthStarts !== undefined && !isMonthStarts(e.monthStarts)) ||
     (e.saved !== undefined && !(Array.isArray(e.saved) && e.saved.every((s) => /^-?\d+$/.test(s?.amountMinor)))) ||
+    (e.closing !== undefined && !(Array.isArray(e.closing.balances) && e.closing.balances.every((b) => /^-?\d+$/.test(b?.amountMinor)))) ||
     !Array.isArray(e.items) ||
     !e.items.every((i) => /^\d+$/.test(i?.amountMinor) && (i.kind === "income" || i.kind === "expense"))
   )
@@ -98,18 +101,19 @@ function rateOn(rates: Rates, currency: string, day: string): number {
 }
 
 export const foreignCurrencies = (e: PocketPilotExport): string[] =>
-  [...new Set([...e.items, ...(e.saved ?? [])].map((i) => i.currency))].filter((c) => c !== "HUF").sort();
+  [...new Set([...e.items, ...(e.saved ?? []), ...(e.closing?.balances ?? [])].map((i) => i.currency))].filter((c) => c !== "HUF").sort();
 
 export function toRemoteFile(e: PocketPilotExport, rates: Rates): RemoteCashflowFile {
   const inHuf = (r: { amountMinor: string; currency: string; day: string }) => {
     const amount = Number(r.amountMinor) / 100;
     return r.currency === "HUF" ? amount : amount * rateOn(rates, r.currency, r.day);
   };
-  const { saved } = e;
+  const { saved, closing } = e;
+  const free = closing && Math.round(closing.balances.reduce((sum, b) => sum + inHuf({ ...b, day: closing.day }), 0));
   return buildRemoteCashflow(
     e.generatedAt,
     saved
-      ? e.months.map((m) => ({ ...m, saved: Math.round(saved.filter((s) => s.month === m.month).reduce((sum, s) => sum + inHuf(s), 0)) }))
+      ? e.months.map((m) => ({ ...m, saved: Math.round(saved.filter((s) => s.month === m.month).reduce((sum, s) => sum + inHuf(s), 0)), ...(m.month === closing?.month ? { free } : {}) }))
       : e.months,
     e.items.map((i) => {
       const huf = inHuf(i);

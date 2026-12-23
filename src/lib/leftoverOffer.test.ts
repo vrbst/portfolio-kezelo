@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { leftoverOffer, type CashflowMonth } from "./cashflow";
-import { leftoverAlerts, leftoverMonth, leftoverTitle } from "./leftover";
+import { leftoverAlerts, leftoverMonth, leftoverTitle, offerText } from "./leftover";
 import { setMonthStarts } from "./monthStarts";
 import type { Reminder } from "./alerts";
 
@@ -30,6 +30,16 @@ describe("the leftover offered from PocketPilot", () => {
     for (const m of [month({ through: "2026-12-20" }), month({ saved: undefined }), month({ source: undefined })])
       expect(leftoverOffer([m], "2026-12")).toBeUndefined();
     expect(leftoverOffer([month()], "2026-11")).toBeUndefined();
+  });
+
+  it("prefers the money really on the accounts, and says what the month brought", () => {
+    const offer = leftoverOffer([month({ free: 480_000.7 })], "2026-12")!;
+    expect([offer.huf, offer.balance]).toEqual([480_000, true]);
+    expect(offerText(offer).replace(/\s/g, " ")).toContain("megtakarítása 200 000 Ft, ebből már félretéve 150 000 Ft");
+    expect(leftoverOffer([month({ free: -5 })], "2026-12")?.huf).toBe(0);
+    setMonthStarts({ "2027-01": "2026-12-28" });
+    const [alert] = leftoverAlerts(() => offer, [], noon("2026-12-28"));
+    expect([alert.id, alert.title.replace(/\s/g, " ")]).toEqual(["leftover-free:2026-12", "480 000 Ft áll szabadon a számláidon – 2026. december"]);
   });
 
   it("raises one to-do from the payday until it is recorded or a week is over", () => {

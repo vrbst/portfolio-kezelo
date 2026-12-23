@@ -23,6 +23,8 @@ export interface CashflowMonth {
   end?: string;
   /** Forints put aside in the month, minus what came back (PocketPilot); not part of income or expense. */
   saved?: number;
+  /** Forints on the bank accounts together when the month closed, without the new month's pay (PocketPilot, the last closed month). */
+  free?: number;
   /** Unset = an 1Money export. */
   source?: "pocketpilot";
 }
@@ -305,8 +307,14 @@ export function monthLabel(month: string, long = false): string {
 export const isComplete = (m: CashflowMonth): boolean => m.through >= (m.end ?? monthEnd(m.month));
 
 export interface LeftoverOffer {
-  /** What can still be invested of the month: income − spending − put aside, never below 0. */
+  /**
+   * What can be invested: the money really on the bank accounts at the month's
+   * close (older months' too); without it the month's income − spending − put
+   * aside. Never below 0.
+   */
   huf: number;
+  /** `huf` is the closing balance. */
+  balance: boolean;
   income: number;
   expense: number;
   saved: number;
@@ -320,8 +328,8 @@ export interface LeftoverOffer {
 export function leftoverOffer(months: CashflowMonth[], month: string): LeftoverOffer | undefined {
   const m = months.find((x) => x.month === month);
   if (!m || m.source !== "pocketpilot" || m.saved === undefined || !isComplete(m)) return undefined;
-  const { income, expense, saved } = m;
-  return { huf: Math.max(0, Math.floor(income - expense - saved)), income, expense, saved };
+  const { income, expense, saved, free } = m;
+  return { huf: Math.max(0, Math.floor(free ?? income - expense - saved)), balance: free !== undefined, income, expense, saved };
 }
 
 export type CashflowSums = Pick<CashflowMonth, "month" | "income" | "expense" | "incomeBy" | "expenseBy">;

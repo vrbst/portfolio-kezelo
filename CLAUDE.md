@@ -85,7 +85,7 @@
 - **Kézi hónapkezdő nap** (`src/lib/monthStarts.ts`, 2026-12-23): a PocketPilotban beállított kezdőnapok a fájl `monthStarts` mezőjében jönnek. A célok, a Havi terv,
   a maradék, a Naptár és a bot hónapja (`effectiveMonth`, `paydayOf`) ezt használja, ennek hiányában az utolsó munkanapot. Eszközönként a `pf-month-starts` kulcsban, nem szinkronizált pref.
 - **Hónap végi maradék magától** (2026-12-23, a tulajdonos kérése): a fájl hónapjai a megtakarítások nettó havi forintösszegét is hozzák (`saved`, tétel nélkül). Lezárt hónapnál a
-  bevétel − kiadás − félretett (`leftoverOffer`) kitölti a „Maradt pénz a hónapból?” mezőt (átírható), a bot kérdésében is ott van, és az appban teendő jelzi (`leftoverAlerts`),
+  bankszámlák együttes záró egyenlege az új fizetés nélkül (`free`, egyetlen forintösszeg, csak az utolsó lezárt hónapnál; ennek hiányában bevétel − kiadás − félretett; `leftoverOffer`) kitölti a „Maradt pénz a hónapból?” mezőt (átírható), a bot kérdésében is ott van, és az appban teendő jelzi (`leftoverAlerts`),
   amíg az elosztást nem rögzíted vagy el nem veted; a lezárt hónapról a fizetésnap után még 7 napig lehet dönteni. 1000 Ft alatt nincs teendő.
 - Fizetésnapi hónapnak saját vége van (`CashflowMonth.end`): a lezártságot az `isComplete` dönti el, ne a naptári `monthEnd`.
 - A `data.json`-t a job nem írja (versenyhelyzet lenne a böngészővel).

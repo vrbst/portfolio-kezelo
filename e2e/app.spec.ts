@@ -306,7 +306,7 @@ test.describe("cash flow page (1Money)", () => {
     const file = {
       version: 2,
       generatedAt: "2026-10-14T07:10:00.000Z",
-      months: [{ month: "2026-10", end: "2026-10-13", saved: 200000 }],
+      months: [{ month: "2026-10", end: "2026-10-13", saved: 200000, free: 45678 }],
       monthStarts: { "2026-11": "2026-10-14" },
       broker: [],
       categories: ["Teszt-Lakás", "Teszt-Fizetés"],
@@ -324,7 +324,7 @@ test.describe("cash flow page (1Money)", () => {
     await page.reload();
     await show(page, "/alerts");
     const main = page.locator("main");
-    await expect(main).toContainText(/45\s678\sFt maradt befektetésre – 2026\. október/);
+    await expect(main).toContainText(/45\s678\sFt áll szabadon a számláidon – 2026\. október/);
     await show(page, "/goals");
     await expect(main).toContainText("Maradt pénz a hónapból? — 2026. október");
     await expect(main).toContainText("A PocketPilotból kiszámolva; átírhatod.");
@@ -332,7 +332,7 @@ test.describe("cash flow page (1Money)", () => {
     await main.getByRole("button", { name: "Rögzítés tervezett tranzakcióként" }).last().click();
     await expect(main).toContainText("Erre a hónapra már rögzítettél maradékot");
     await show(page, "/alerts");
-    await expect(main).toContainText(/Teljesült\(1\)45\s678\sFt maradt befektetésre/);
+    await expect(main).toContainText(/Teljesült\(1\)45\s678\sFt áll szabadon a számláidon/);
     expect(errors).toEqual([]);
   });
 

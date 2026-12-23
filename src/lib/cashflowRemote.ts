@@ -31,6 +31,8 @@ export interface RemoteMonth {
   through?: string;
   /** Forints put aside in the month, net; missing in older files. */
   saved?: number;
+  /** Forints on the bank accounts together at the close; only on the last closed month. */
+  free?: number;
 }
 
 export interface RemoteCashflowFile {
@@ -71,11 +73,12 @@ export function buildRemoteCashflow(
   return {
     version: VERSION,
     generatedAt,
-    months: months.map(({ month, end, through, saved }) => ({
+    months: months.map(({ month, end, through, saved, free }) => ({
       month,
       end,
       ...(through && through < end ? { through } : {}),
       ...(saved !== undefined ? { saved } : {}),
+      ...(free !== undefined ? { free } : {}),
     })),
     categories,
     accounts,
@@ -105,7 +108,7 @@ export function parseRemoteCashflow(text: string): RemoteCashflow {
     !Array.isArray(categories) ||
     !Array.isArray(accounts) ||
     !Array.isArray(rows) ||
-    !months.every((m) => MONTH.test(m?.month) && DAY.test(m?.end) && (m.through === undefined || DAY.test(m.through)) && (m.saved === undefined || Number.isFinite(m.saved))) ||
+    !months.every((m) => MONTH.test(m?.month) && DAY.test(m?.end) && (m.through === undefined || DAY.test(m.through)) && (m.saved === undefined || Number.isFinite(m.saved)) && (m.free === undefined || Number.isFinite(m.free))) ||
     !Array.isArray(broker) ||
     !broker.every(isBrokerFlow) ||
     !isMonthStarts(monthStarts)
@@ -145,8 +148,8 @@ export function parseRemoteCashflow(text: string): RemoteCashflow {
     brokerFlows: broker,
     monthStarts,
     months: monthSums(items).map((m): CashflowMonth => {
-      const { end, through = end, saved } = byMonth.get(m.month)!;
-      return { ...m, ...(saved !== undefined ? { saved } : {}), through, end, importedAt: generatedAt, source: "pocketpilot" };
+      const { end, through = end, saved, free } = byMonth.get(m.month)!;
+      return { ...m, ...(saved !== undefined ? { saved } : {}), ...(free !== undefined ? { free } : {}), through, end, importedAt: generatedAt, source: "pocketpilot" };
     }),
   };
 }

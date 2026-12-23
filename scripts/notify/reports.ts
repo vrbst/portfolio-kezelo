@@ -866,7 +866,7 @@ export function leftoverPromptText(ctx: Context, done?: string): string {
   else
     lines.push(
       ...(offer
-        ? [`A PocketPilot szerint <b>${ft(offer.huf)}</b> maradt (${esc(offerText(offer))}). Elosztás: <code>/maradek ${offer.huf}</code>`]
+        ? [`A PocketPilot szerint <b>${ft(offer.huf)}</b> ${offer.balance ? "áll szabadon" : "maradt"} (${esc(offerText(offer))}). Elosztás: <code>/maradek ${offer.huf}</code>`]
         : []),
       "Maradt pénz ebben a hónapban? Írd meg az összeget, pl. <code>/maradek 50000</code>, és megmondom, mire menjen.",
     );

@@ -102,11 +102,13 @@ export function leftoverRefs(now: Date): { close: Date; next: Date } {
 /** Below this there is nothing worth deciding about. */
 export const OFFER_MIN_HUF = 1000;
 
-/** "bevétel 100 Ft − kiadás 60 Ft − félretéve 30 Ft". */
+const signed = (huf: number): string => (huf >= 0 ? formatMoney(huf) : `−${formatMoney(-huf)}`);
+
+/** The month in figures: how the offer adds up, or what the month itself brought next to the balance. */
 export const offerText = (o: LeftoverOffer): string =>
-  `bevétel ${formatMoney(o.income)} − kiadás ${formatMoney(o.expense)} − ${
-    o.saved >= 0 ? `félretéve ${formatMoney(o.saved)}` : `félretéve −${formatMoney(-o.saved)}`
-  }`;
+  o.balance
+    ? `a bankszámlákon a hónap zárásakor, az új fizetés nélkül; a hónap megtakarítása ${signed(o.income - o.expense)}, ebből már félretéve ${signed(o.saved)}`
+    : `bevétel ${formatMoney(o.income)} − kiadás ${formatMoney(o.expense)} − félretéve ${signed(o.saved)}`;
 
 /**
  * The to-do of a closed month with money left: decide where it goes. It
@@ -123,10 +125,12 @@ export function leftoverAlerts(
   if (!offer || offer.huf < OFFER_MIN_HUF) return [];
   return [
     {
-      id: `leftover:${m.key}`,
+      id: `${offer.balance ? "leftover-free" : "leftover"}:${m.key}`,
       severity: "medium",
-      title: `${formatMoney(offer.huf)} maradt befektetésre – ${m.label}`,
-      detail: `Lezárult a hónap: ${offerText(offer)}. Döntsd el, mire menjen: a Havi terv „Maradt pénz a hónapból?” részében ott az elosztás.`,
+      title: offer.balance
+        ? `${formatMoney(offer.huf)} áll szabadon a számláidon – ${m.label}`
+        : `${formatMoney(offer.huf)} maradt befektetésre – ${m.label}`,
+      detail: `Lezárult a hónap (${offerText(offer)}). Döntsd el, mire menjen: a Havi terv „Maradt pénz a hónapból?” részében ott az elosztás.`,
       to: "/goals",
       actionLabel: "Elosztás",
     },
