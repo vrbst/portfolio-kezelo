@@ -581,8 +581,8 @@ describe("money taken out of the goal", () => {
     expect(planned(sale)).toBeCloseTo(after.gapHuf);
   });
 
-  it("saving after the withdrawal counts against the raised quota, which stays put", () => {
-    const sale = trade("s", "sell", "2026-09-10", 210_000);
+  it("saving more than a week after the withdrawal counts against the raised quota, which stays put", () => {
+    const sale = trade("s", "sell", "2026-09-03", 210_000);
     const quota = progress([sale]).monthlyNeededHuf;
     const both = [sale, trade("b", "buy", "2026-09-12", 100_000)];
     expect(progress(both).monthlyNeededHuf).toBeCloseTo(quota);
@@ -596,6 +596,40 @@ describe("money taken out of the goal", () => {
     expect(progress(both).monthlyNeededHuf).toBeCloseTo(quota);
     expect(progress(both).thisMonthNetHuf).toBeCloseTo(60_000);
     expect(planned(both)).toBeCloseTo(progress(both).gapHuf);
+  });
+
+  // A second series; whether it is assigned to the goal is up to the test.
+  const OTHER: Instrument = { ...DKJ, key: "dkj-261115", name: "DKJ 261115" };
+  const withOther = new Map([...instruments, [OTHER.key, OTHER]]);
+  const figures = (keys: string[], extra: Transaction[], reserves: SavingsGoal["reserves"] = []) => {
+    const args = [[{ ...goal, instrumentKeys: keys, reserves }], [ACC], [...BASE_TXS, ...extra], withOther, new Map(), {}, now] as Parameters<typeof computeSavingsProgress>;
+    const p = computeSavingsProgress(...args)[0];
+    const planHuf = savingsMonthStates(...args)[0].planHuf;
+    return { quota: p.monthlyNeededHuf, saved: p.thisMonthNetHuf, planHuf, gap: p.gapHuf, total: planHuf + (p.monthsLeft - 1) * p.plannedMonthlyHuf };
+  };
+  const other = (date: string, face: number) => ({ ...trade("o", "buy", date, face), instrumentKey: OTHER.key });
+
+  it("money put back within a week is a swap, not a new saving", () => {
+    const none = figures([DKJ.key, OTHER.key], []);
+    const swap = figures([DKJ.key, OTHER.key], [trade("s", "sell", "2026-09-08", 300_000), other("2026-09-11", 300_000)]);
+    expect(swap.quota).toBeCloseTo(none.quota);
+    expect(swap.planHuf).toBeCloseTo(none.planHuf);
+    expect(swap.saved).toBe(0);
+    const reserved = figures([DKJ.key], [trade("s", "sell", "2026-09-08", 300_000)], [{ id: "r", amountHuf: 300_000, date: "2026-09-15" }]);
+    expect(reserved.quota).toBeCloseTo(none.quota);
+    expect(reserved.saved).toBe(0);
+    // More than was taken out: the rest is saving.
+    expect(figures([DKJ.key, OTHER.key], [trade("s", "sell", "2026-09-08", 100_000), other("2026-09-11", 150_000)]).saved).toBeCloseTo(50_000);
+  });
+
+  it("a series not assigned to the goal does not move the quota, nor does 1 Ft of price difference", () => {
+    const sale = trade("s", "sell", "2026-09-10", 200_000);
+    const sold = figures([DKJ.key], [sale]);
+    for (const extra of [other("2026-09-12", 150_000), other("2026-09-10", 199_999), other("2026-09-10", 200_000), other("2026-09-10", 200_001)]) {
+      const f = figures([DKJ.key], [sale, extra]);
+      expect(f.quota).toBeCloseTo(sold.quota);
+      expect(f.total).toBeCloseTo(f.gap);
+    }
   });
 
   it("a swap on one day changes nothing", () => {
