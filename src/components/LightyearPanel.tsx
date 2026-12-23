@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { CheckCircle2, XCircle, RefreshCw } from "lucide-react";
+import { CheckCircle2, ChevronDown, XCircle, RefreshCw } from "lucide-react";
 import { Amt, Badge, Card } from "./ui";
 import { useAlertsReadiness, usePortfolio } from "../lib/store";
 import { bridgeStatus, runBridgeLightyear } from "../lib/aiBridge";
@@ -11,7 +11,7 @@ import type { Account } from "../lib/model";
 import { formatDate, formatDateTime, formatMoney } from "../lib/format";
 import { LightyearFees } from "./LightyearFees";
 import { buildValueSeries } from "../lib/series";
-import { compareHistory, historyChartData } from "../lib/lightyearHistory";
+import { LASTING_DAYS, compareHistory, historyChartData } from "../lib/lightyearHistory";
 import { LightyearHistoryChart } from "./LightyearHistoryChart";
 
 /**
@@ -124,6 +124,7 @@ function AccountRow({ file, ly, suggestion, accounts }: { file: RemoteLightyearF
   const [pick, setPick] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  const [showCurve, setShowCurve] = useState(false);
   const appId = current?.id ?? pick ?? suggestion;
   const switchedOn = current !== undefined;
   const appAccount = candidates.find((a) => a.id === appId);
@@ -170,9 +171,9 @@ function AccountRow({ file, ly, suggestion, accounts }: { file: RemoteLightyearF
           </>
         ) : (
           <>
-            <label className="flex items-center gap-2 text-sm text-[var(--color-muted)]">
+            <label className="flex min-w-0 max-w-full flex-wrap items-center gap-2 text-sm text-[var(--color-muted)]">
               Az app számlája:
-              <select className="input" value={appAccount?.id ?? ""} onChange={(e) => setPick(e.target.value || undefined)}>
+              <select className="input max-w-full" value={appAccount?.id ?? ""} onChange={(e) => setPick(e.target.value || undefined)}>
                 <option value="">(nincs kiválasztva)</option>
                 {candidates.map((a) => (
                   <option key={a.id} value={a.id}>
@@ -210,8 +211,20 @@ function AccountRow({ file, ly, suggestion, accounts }: { file: RemoteLightyearF
       )}
       {curve && curve.compared > 0 && (
         <div className="mt-3 text-sm">
+          {curve.streak >= LASTING_DAYS && (
+            <p className="mb-2 text-[var(--color-negative)]">
+              Az app értéke {curve.streak} napja 1%-nál jobban eltér a Lightyear záróértékétől: lehet, hogy hiányzik egy tétel vagy egy árfolyam.
+            </p>
+          )}
+          <button className="flex items-center gap-1 text-[var(--color-muted)] hover:text-[var(--color-text)]" aria-expanded={showCurve} onClick={() => setShowCurve((v) => !v)}>
+            <ChevronDown className={`h-4 w-4 transition-transform ${showCurve ? "" : "-rotate-90"}`} />
+            Ellenőrzés a Lightyear záróértékeivel
+          </button>
+          {showCurve && (
+          <div className="mt-2">
           <div className="text-[var(--color-muted)]">
-            Napi érték a Lightyearhez képest: {curve.compared} napból {curve.off.length} tér el 1%-nál jobban.
+            Az app napi értéke a Lightyear saját záróértékéhez képest: {curve.compared} napból {curve.off.length} tér el 1%-nál jobban. Néhány napos eltérés az eltérő záróárfolyamokból is
+            adódhat.
           </div>
           {chart && <LightyearHistoryChart points={chart} />}
           {curve.off.slice(0, 5).map((d) => (
@@ -222,6 +235,8 @@ function AccountRow({ file, ly, suggestion, accounts }: { file: RemoteLightyearF
               </span>
             </div>
           ))}
+          </div>
+          )}
         </div>
       )}
       {note && <p className="mt-2 text-sm text-[var(--color-muted)]">{note}</p>}

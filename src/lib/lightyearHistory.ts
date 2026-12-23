@@ -19,22 +19,35 @@ export interface HistoryComparison {
   compared: number;
   /** The days over the tolerance, the biggest difference first. */
   off: HistoryDiff[];
+  /** How many of the latest compared days in a row are over the tolerance (0: the last one is fine). */
+  streak: number;
 }
+
+/**
+ * A difference is worth a word only if it has stood this many days: closing
+ * prices and rates taken at another time part the curves for a day or a few,
+ * a missing row does it for good.
+ */
+export const LASTING_DAYS = 5;
 
 export function compareHistory(app: ValuePoint[], lightyear: [string, number][], tolerance = 0.01): HistoryComparison {
   const byDay = new Map(app.map((p) => [p.date, p.value]));
   let compared = 0;
+  let streak = 0;
   const off: HistoryDiff[] = [];
-  for (const [date, ly] of lightyear) {
+  for (const [date, ly] of [...lightyear].sort(([x], [y]) => (x < y ? -1 : 1))) {
     const a = byDay.get(date);
     // A day Lightyear held (almost) nothing has no meaningful percentage.
     if (a === undefined || !(Math.abs(ly) > 1)) continue;
     compared++;
     const pct = (a - ly) / ly;
-    if (Math.abs(pct) > tolerance) off.push({ date, app: a, lightyear: ly, pct });
+    if (Math.abs(pct) > tolerance) {
+      off.push({ date, app: a, lightyear: ly, pct });
+      streak++;
+    } else streak = 0;
   }
   off.sort((x, y) => Math.abs(y.pct) - Math.abs(x.pct));
-  return { compared, off };
+  return { compared, off, streak };
 }
 
 export interface HistoryPoint {

@@ -19,7 +19,7 @@ describe("compareHistory", () => {
     expect(r.off[0].pct).toBeCloseTo(0.2);
   });
   it("ignores days the account held nothing", () => {
-    expect(compareHistory([pt("2026-05-01", 5)], [["2026-05-01", 0]])).toEqual({ compared: 0, off: [] });
+    expect(compareHistory([pt("2026-05-01", 5)], [["2026-05-01", 0]])).toEqual({ compared: 0, off: [], streak: 0 });
   });
 });
 
@@ -29,5 +29,18 @@ describe("historyChartData", () => {
     expect(d.map((x) => x.app)).toEqual([undefined, 1200]);
     expect(d.map((x) => x.off)).toEqual([false, true]);
     expect(d[1].ts).toBeGreaterThan(d[0].ts);
+  });
+});
+
+describe("a lasting difference", () => {
+  const days = (off: boolean[]) => off.map((_, i) => `2026-09-${String(i + 1).padStart(2, "0")}`);
+  const streak = (off: boolean[]) => {
+    const d = days(off);
+    return compareHistory(d.map((date, i) => ({ date, value: off[i] ? 1030 : 1000 })) as never, d.map((date) => [date, 1000])).streak;
+  };
+  it("counts the latest days in a row; one good day ends it", () => {
+    expect(streak([true, true, true])).toBe(3);
+    expect(streak([true, true, false, true])).toBe(1);
+    expect(streak([true, true, true, true, true, true, false])).toBe(0);
   });
 });
