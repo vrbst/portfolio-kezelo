@@ -1527,7 +1527,7 @@ test.describe("Lightyear refresh through the local bridge", () => {
     expect(errors).toEqual([]);
   });
 
-  test("the chart's legend is in its own row: the list of days starts below it", async ({ page }) => {
+  test("the comparison is folded, a lasting difference warns; the chart's legend does not cover the list", async ({ page }) => {
     await openSeeded(page, { sync: true });
     // A value far from the app's on every day: the list under the chart has rows.
     const days = Array.from({ length: 20 }, (_, i) => [`2026-09-${String(i + 1).padStart(2, "0")}`, 1000 + i]);
@@ -1540,6 +1540,9 @@ test.describe("Lightyear refresh through the local bridge", () => {
     await show(page, "/import");
     const panel = page.locator("#lightyear-auto");
     await panel.getByRole("combobox").selectOption({ label: "Lightyear TBSZ 2026 (LY-TESZT26)" });
+    await expect(panel).toContainText(/Az app értéke \d+ napja 1%-nál jobban eltér/);
+    await expect(page.getByTestId("lightyear-history-chart")).toHaveCount(0);
+    await panel.getByRole("button", { name: "Ellenőrzés a Lightyear záróértékeivel" }).click();
     const legend = (await panel.getByText("1%-nál nagyobb eltérés").boundingBox())!;
     const row = (await panel.getByText(/az appban, .* a Lightyearben/).first().boundingBox())!;
     expect(row.y).toBeGreaterThanOrEqual(legend.y + legend.height - 1);
