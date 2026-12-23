@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { handleRequest, lightyearNow, type Deps, type HubRequest } from "../tg-app";
+import { retryLocked } from "../state";
 import { memoryStore } from "../news/testFakes";
 import { LightyearFetchError, assembleFetch, toolCalls } from "./collect";
 import { requestAlive, requestReply, saveOutcome, syncNow, syncReply, takeRequest, type ManualFiles } from "./manual";
@@ -72,10 +73,10 @@ describe("the Telegram answer", () => {
   it("a request is used once and dies of age", () => {
     const now = new Date(2026, 11, 7, 15, 0);
     requestReply(files, now);
-    expect(takeRequest(files, new Date(now.getTime() + 30_000))).toBe(true);
-    expect(takeRequest(files, now)).toBe(false);
+    expect(takeRequest(files, new Date(now.getTime() + 30_000), {})).toBeDefined();
+    expect(takeRequest(files, now, {})).toBeUndefined();
     requestReply(files, now);
-    expect(takeRequest(files, new Date(now.getTime() + 60 * 60_000))).toBe(false);
+    expect(takeRequest(files, new Date(now.getTime() + 60 * 60_000), {})).toBeUndefined();
   });
 
   it("lists the purchase, counts the rest", () => {
@@ -146,6 +147,34 @@ describe("/lightyear and the job", () => {
     expect((await job()).messages![0].html).toContain("nincs új tétel");
   });
 
+  it("what the run under way brought is told by the next one, which no longer finds it new", async () => {
+    await job();
+    requestReply(files, new Date(Date.now() + 1000));
+    held = [buy("2026-12-05T10:00:00Z", { details: { side: "BUY", filledQuantity: 2 } }), ...held];
+    expect((await job()).messages).toEqual([]);
+    // Asked again meanwhile: nothing is lost.
+    requestReply(files, new Date());
+    const r = await job();
+    expect(r.messages).toHaveLength(1);
+    expect(r.messages![0].html).toContain("Vétel: TETF 2 db");
+  });
+
+  it("no promise of a result that has come already", async () => {
+    deps.runJob = async () => "running";
+    // The run under way began after the request: it answers while the command waits.
+    deps.lightyearManual!.sleep = async () => void (await job());
+    expect((await ask()).messages).toEqual([]);
+  });
+
+  it("a locked file is tried again", () => {
+    let tries = 0;
+    retryLocked(() => {
+      if (++tries < 3) throw Object.assign(new Error("locked"), { code: "EPERM" });
+    });
+    expect(tries).toBe(3);
+    expect(() => retryLocked(() => { throw Object.assign(new Error("other"), { code: "ENOSPC" }); })).toThrow("other");
+  });
+
   it("the tick starts the run a /lightyear is still waiting for, and none without a request", async () => {
     const tick = () => handleRequest({ type: "job", job: "tick" } as unknown as HubRequest, deps);
     await tick();
@@ -176,7 +205,7 @@ describe("/lightyear and the job", () => {
       throw new Error("Az ütemező áll");
     };
     expect(await ask()).toMatchObject({ ok: false });
-    expect(takeRequest(files, new Date())).toBe(false);
+    expect(requestAlive(files, new Date())).toBe(false);
   });
 
   it("the button's run ends with the job", async () => {

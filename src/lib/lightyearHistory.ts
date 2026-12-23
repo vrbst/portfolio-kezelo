@@ -19,9 +19,9 @@ export interface HistoryComparison {
   compared: number;
   /** The days over the tolerance, the biggest difference first. */
   off: HistoryDiff[];
-  /** How many of the latest compared days in a row are over the tolerance (0: the last one is fine). */
+  /** How many of the latest days in a row are over the tolerance, or hold something only in the app (0: the last one is fine). */
   streak: number;
-  /** The latest compared day. */
+  /** The latest day the streak was looked at. */
   last?: string;
 }
 
@@ -31,6 +31,8 @@ export interface HistoryComparison {
  * a missing row does it for good.
  */
 export const LASTING_DAYS = 5;
+/** The app may keep a few forints of rounding on an emptied account. */
+const EMPTY_HUF = 1000;
 /** Without a comparable day this recent the streak is history, not news. */
 const RECENT_DAYS = 7;
 
@@ -49,8 +51,12 @@ export function compareHistory(app: ValuePoint[], lightyear: [string, number][],
     const a = byDay.get(date);
     // A day Lightyear held (almost) nothing has no meaningful percentage.
     if (a === undefined || !(Math.abs(ly) > 1)) {
-      // Emptied on both sides: they agree again.
-      if (a !== undefined && Math.abs(a) <= 1) streak = 0;
+      if (a === undefined) continue;
+      // Emptied in Lightyear: the app agrees if it holds (almost) nothing too; else a sale is missing there.
+      if (Math.abs(a) > EMPTY_HUF) {
+        streak++;
+        last = date;
+      } else streak = 0;
       continue;
     }
     compared++;

@@ -7,7 +7,7 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { LyActivity, LyInstrument } from "../../../src/lib/lightyearRemote";
-import { renameWithRetry } from "../state";
+import { renameWithRetry, retryLocked } from "../state";
 import { LIGHTYEAR_JOB, type LightyearRun } from "./job";
 
 export interface ManualFiles {
@@ -49,44 +49,67 @@ function writeJson(file: string, value: unknown) {
 
 export const saveOutcome = (files: ManualFiles, o: LightyearOutcome) => writeJson(files.outcome, o);
 
-export const requestReply = (files: ManualFiles, now: Date) => writeJson(files.request, { at: now.toISOString() });
-/** On Windows a file another process has open can't be deleted for a moment: the retries wait that out. */
-export const removeFile = (file: string) => rmSync(file, { force: true, maxRetries: 5, retryDelay: 50 });
+interface ReplyRequest {
+  at?: string;
+  /** What a run under way at the request brought: the next run no longer finds it new, its answer tells it. */
+  fresh?: LyActivity[];
+  instruments?: Record<string, LyInstrument>;
+}
+
+const alive = (r: ReplyRequest | null, now: Date): r is ReplyRequest => !!r?.at && now.getTime() - Date.parse(r.at) < REQUEST_TTL_MS;
+
+export function requestReply(files: ManualFiles, now: Date) {
+  const before = readJson<ReplyRequest>(files.request);
+  writeJson(files.request, { ...(alive(before, now) ? before : {}), at: now.toISOString() });
+}
+export const removeFile = (file: string) => retryLocked(() => rmSync(file, { force: true }));
 export const dropRequest = (files: ManualFiles) => removeFile(files.request);
 
 /** Whether somebody still waits for an answer. */
-export function requestAlive(files: ManualFiles, now: Date): boolean {
-  const r = readJson<{ at?: string }>(files.request);
-  return !!r?.at && now.getTime() - Date.parse(r.at) < REQUEST_TTL_MS;
-}
+export const requestAlive = (files: ManualFiles, now: Date): boolean => alive(readJson<ReplyRequest>(files.request), now);
 
 /**
- * Whether somebody waits for the result of the run started at `startedAt`; the
- * request is used up. One made while the run was under way stays for the next
- * run: this one may have asked Lightyear before the purchase.
+ * What to tell the one who waits for the run started at `startedAt` (undefined:
+ * nobody does); the request is used up. One made while the run was under way
+ * stays for the next run, as this one may have asked Lightyear before the
+ * purchase; what this one brought is kept with it.
  */
-export function takeRequest(files: ManualFiles, startedAt: Date): boolean {
-  const r = readJson<{ at?: string }>(files.request);
-  if (!r?.at || Date.parse(r.at) > startedAt.getTime()) return false;
-  dropRequest(files);
-  return startedAt.getTime() - Date.parse(r.at) < REQUEST_TTL_MS;
+export function takeRequest(files: ManualFiles, startedAt: Date, run: LightyearRun): LightyearRun | undefined {
+  const r = readJson<ReplyRequest>(files.request);
+  if (!r?.at) return undefined;
+  const fresh = [...(run.fresh ?? []), ...(r.fresh ?? [])];
+  const instruments = { ...r.instruments, ...run.instruments };
+  if (Date.parse(r.at) > startedAt.getTime()) {
+    if (run.fresh?.length) writeJson(files.request, { at: r.at, fresh, instruments });
+    return undefined;
+  }
+  // Not deleted (a lock that stays): the answer goes out all the same.
+  try {
+    dropRequest(files);
+  } catch (e) {
+    console.error("lightyear request:", (e as Error).message);
+  }
+  return alive(r, startedAt) ? { ...run, fresh, instruments } : undefined;
 }
 
 /** /lightyear waits this long for a run under way to end (the handler has 60 s); after that the tick starts the new one. */
 export const ASK_WAIT_MS = 30_000;
 
-/** Starts a run for the request just made; false when an earlier run was still going at the end of the wait. */
-export async function startForRequest(deps: SyncNowDeps): Promise<boolean> {
+/**
+ * Starts a run for the request just made. "answered": a run that began after the
+ * request has told the result already; "waiting": an earlier run was still going
+ * at the end of the wait.
+ */
+export async function startForRequest(deps: SyncNowDeps): Promise<"started" | "answered" | "waiting"> {
   const now = deps.now ?? Date.now;
   const sleep = deps.sleep ?? pause;
   const deadline = now() + ASK_WAIT_MS;
   while ((await deps.runJob(LIGHTYEAR_JOB)) === "running") {
-    if (now() >= deadline) return false;
+    if (now() >= deadline) return "waiting";
     await sleep(2 * POLL_MS);
-    // Another start (the tick, the schedule) may have answered it meanwhile.
-    if (!requestAlive(deps.files, new Date(now()))) return true;
+    if (!requestAlive(deps.files, new Date(now()))) return "answered";
   }
-  return true;
+  return "started";
 }
 
 export interface SyncNowDeps {
@@ -145,10 +168,10 @@ function activityLine(a: LyActivity, instruments: Record<string, LyInstrument>):
 
 /** What the run brought, for the one who asked (plain text). */
 export function syncReply(run: LightyearRun): string {
-  if (run.error) return `⚠️ A Lightyear-szinkron nem sikerült: ${run.error}`;
   const fresh = run.fresh ?? [];
-  if (!fresh.length) return "✅ Lightyear frissítve: nincs új tétel.";
+  const failed = run.error && `⚠️ A Lightyear-szinkron nem sikerült: ${run.error}`;
+  if (!fresh.length) return failed || "✅ Lightyear frissítve: nincs új tétel az előző frissítés óta.";
   const lines = fresh.map((a) => activityLine(a, run.instruments ?? {})).filter((l): l is string => l !== null);
   const rest = fresh.length - Math.min(lines.length, MAX_LINES);
-  return ["✅ Lightyear frissítve, új tételek:", ...lines.slice(0, MAX_LINES), ...(rest ? [`• és még ${rest} tétel (pl. átváltás, belső átutalás)`] : [])].join("\n");
+  return [failed ? `${failed}\nAz előző lekérés új tételei:` : "✅ Lightyear frissítve, új tételek:", ...lines.slice(0, MAX_LINES), ...(rest ? [`• és még ${rest} tétel (pl. átváltás, belső átutalás)`] : [])].join("\n");
 }

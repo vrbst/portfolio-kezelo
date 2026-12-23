@@ -165,13 +165,13 @@ export function loadState(file: string): State {
 }
 
 /**
- * On Windows a rename onto a file another process has open (the bot, an
- * antivirus scan) fails with EPERM/EBUSY for a moment: try again briefly.
+ * On Windows a rename onto (or the deletion of) a file another process has open
+ * (the bot, an antivirus scan) fails with EPERM/EBUSY for a moment: try again briefly.
  */
-export function renameWithRetry(from: string, to: string): void {
+export function retryLocked(act: () => void): void {
   for (let i = 1; ; i++) {
     try {
-      renameSync(from, to);
+      act();
       return;
     } catch (e) {
       const code = (e as NodeJS.ErrnoException).code;
@@ -180,6 +180,8 @@ export function renameWithRetry(from: string, to: string): void {
     }
   }
 }
+
+export const renameWithRetry = (from: string, to: string): void => retryLocked(() => renameSync(from, to));
 
 /**
  * Read–modify–write. The tick (a job) and /maradek (a command) run in

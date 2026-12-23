@@ -1174,9 +1174,9 @@ async function lightyearJob(deps: Deps): Promise<HubResponse> {
   };
   if (run.wrote) quietly("cache", () => manual?.dropCache?.());
   // Whoever asked for it gets an answer, also when nothing is new or the run failed.
-  const asked = manual ? quietly("request", () => takeRequest(manual, startedAt)) === true : false;
+  const reply = manual && quietly("request", () => takeRequest(manual, startedAt, run));
   if (manual) quietly("outcome", () => saveOutcome(manual, { startedAt: startedAt.toISOString(), ok: !run.error, ...(run.error ? { error: run.error } : {}), wrote: run.wrote === true }));
-  const messages = [...(asked ? [msg(esc(syncReply(run)), true)] : []), ...(run.message ? [msg(esc(run.message))] : [])];
+  const messages = [...(reply ? [msg(esc(syncReply(reply)), true)] : []), ...(run.message ? [msg(esc(run.message))] : [])];
   return run.error ? { ...fail(run.error), messages } : { v: 1, messages };
 }
 
@@ -1185,14 +1185,21 @@ async function lightyearAsk(deps: Deps): Promise<HubResponse> {
   if (!deps.lightyear || !deps.lightyearManual || !deps.runJob) return fail("A Lightyear-szinkron nincs beállítva.");
   requestReply(deps.lightyearManual, new Date());
   try {
-    const started = await startForRequest({ runJob: deps.runJob, files: deps.lightyearManual, sleep: deps.lightyearManual.sleep });
+    const outcome = await startForRequest({ runJob: deps.runJob, files: deps.lightyearManual, sleep: deps.lightyearManual.sleep });
+    // The result is there already: nothing more will come.
+    if (outcome === "answered") return { v: 1, messages: [] };
+    const started = outcome === "started";
     return {
       v: 1,
       status: started ? "started" : "pending",
       messages: [msg(started ? "🔄 Lekérem a Lightyear adatait… (kb. fél perc, küldöm)" : "🔄 Még fut egy korábbi Lightyear-szinkron, utána új lekérés indul (pár perc, küldöm).")],
     };
   } catch (e) {
-    dropRequest(deps.lightyearManual);
+    try {
+      dropRequest(deps.lightyearManual);
+    } catch (x) {
+      console.error("lightyear request:", (x as Error).message);
+    }
     return fail((e as Error).message);
   }
 }
