@@ -1515,12 +1515,12 @@ test.describe("Lightyear refresh through the local bridge", () => {
   test("the button runs the sync and reads the fresh file at once; a failure says why", async ({ page }) => {
     const { errors, seen } = await setup(page, { lightyear: true });
     const panel = page.locator("#lightyear-auto");
-    await expect(panel).toContainText("okt. 2.");
+    await expect(panel).toContainText("2026. 10. 02.");
     const button = panel.getByRole("button", { name: "Frissítés most" });
     await button.click();
     await expect(panel.getByRole("status")).toHaveText("Kész: nincs új tétel.");
     expect(seen.runs).toBe(1);
-    await expect(panel).toContainText("okt. 13.");
+    await expect(panel).toContainText("2026. 10. 13.");
     seen.fail = true;
     await button.click();
     await expect(panel.getByRole("status")).toHaveText("Lightyear: hiányos letöltés");
