@@ -123,14 +123,15 @@
   Alapból összecsukva; figyelmeztetés csak akkor van, ha az utolsó legalább 5 közös nap mind eltér (`LASTING_DAYS`): a néhány napos eltérés záróár-időzítés.
 
 ## Telegram-beszélgetés a portfólióról (szabad szöveg)
-- Minden nem-parancs üzenet (`tg-hub.app.json` `freeText: true`) kérdés az AI-nak, a my-claude-hubon át (Opus, WebSearch/WebFetch; modell: `CHAT_MODEL`).
+- Minden nem-parancs üzenet (`tg-hub.app.json` `freeText: true`) kérdés az AI-nak, a my-claude-hubon át (Opus, csak WebSearch; modell: `CHAT_MODEL`).
+  WebFetch szándékosan nincs: a promptban a teljes portfólió ott van, és egy weboldalba rejtett utasítás egy webcímbe írva kivihetné. A hírek, a „miért” és az esemény-követés két hívás (`news/research.ts`, a felhasználó döntése, 2026-12-24): az első nyithat weboldalt, de csak a tartott eszközök nevét kapja (súly, összeg, darabszám, profil nélkül); a második látja a súlyokat és a profilt, de eszköze nincs, és csak az első által talált linkeket adhatja meg. Teszt: `chat/tools.test.ts`.
   Kivétel: a `/maradek` utáni várt összeg (`expectText`). `/uj` új beszélgetést kezd.
 - A válasz percekig tart, a kezelő 60 s-os, ezért a kezelő csak eltárolja a kérdést (`.notify/chat.json`, külön fájl, nem a `state.json`: a tick felülírná),
   elindítja a `chat` jobot (`runJob`) és nyugtáz; a job küldi a választ. Kódja: `scripts/notify/chat/` (`store`, `prompt`, `job`).
 - A hubnak nincs session-je: minden körben a teljes pillanatkép (`analysisContext`) + az utolsó ≤20 üzenet megy a promptba. 60 perc csend után új beszélgetés.
 - A `chat` jobnak az ütemező miatt kell `every`; a 10 perces futás csak pótlás (nincs függő kérdés → üres). A függő kérdés 25 percig él.
 - Hibánál a felhasználó a hub `error.code`-ja szerinti üzenetet kapja (kvóta → mikor nullázódik), a függő kérdés mindig törlődik.
-- Éles használathoz: `tg-hub restart` és `scheduler restart` (a leírók változtak).
+- Éles használathoz: `tg-hub restart` és `scheduler restart` (a leírók változtak); a chat kódjának változása után a `portfolio-ai-bridge` feladat újraindítása is (a híd induláskor tölti be a kódot).
 
 ## MCP: célok és Államkincstár a Claude-nak (csak olvasó)
 - **Tudatos kivétel (a tulajdonos döntése, 2026-12-08):** a `mcp.app.json` / `scripts/mcp/server.ts` csak olvasó MCP-szervere modellnek ad ki adatot. A közös `mcp-hub`-on át a claude.ai-ra és a telefonra is eljut.

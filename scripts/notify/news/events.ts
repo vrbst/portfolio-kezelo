@@ -34,7 +34,9 @@ import { addDaysIso, toLocalDay } from "../../../src/lib/day";
 import { dayLabel, esc } from "../reports";
 import type { EventSlot, EventsState } from "../state";
 import type { NewsEngine } from "./engine";
-import { extractJson, type NewsStore } from "./job";
+import type { NewsStore } from "./job";
+import { extractJson } from "./json";
+import { RESEARCH_RULES, notesSection, onlyKnownUrls, type ResearchNotes } from "./research";
 import type { Coverage } from "./rss";
 
 /** At most this many announcements a day are followed. */
@@ -429,8 +431,8 @@ export function validateEventAnswer(x: unknown): EventAnswer {
 
 const WEEKDAYS = ["vasárnap", "hétfő", "kedd", "szerda", "csütörtök", "péntek", "szombat"];
 
-export function buildEventPrompt(p: { slot: EventSlot; now: Date; exposure: string[] }): string {
-  const { slot } = p;
+/** When and what was due: shared by the two steps' prompts. */
+function describeSlot(slot: EventSlot): { list: string; when: string } {
   const list = slot.events
     .map((e) => `- ${e.event}${e.expected ? ` (a digest szerinti várakozás: ${e.expected})` : ""}`)
     .join("\n");
@@ -439,16 +441,44 @@ export function buildEventPrompt(p: { slot: EventSlot; now: Date; exposure: stri
   const when = slot.session
     ? `${day} az amerikai tőzsde ${slot.session === "pre" ? "nyitása előtt" : "zárása után"} (nagyjából ${slot.time}-tól, budapesti idő szerint)`
     : `${day} ${slot.time}${slot.approx ? " körül (sajtóhír szerinti időpont)" : ""}, budapesti idő szerint`;
+  return { list, when };
+}
+
+/** The web step's brief: what the user holds, never how much (see research.ts). */
+export function buildEventResearchPrompt(p: { slot: EventSlot; now: Date; assets: string[] }): string {
+  const { list, when } = describeSlot(p.slot);
+  return `Piaci hírkutató vagy egy magyar befektetési hírlevélnél. Most ${p.now.toISOString()} van.
+
+${
+    p.slot.phase === "release"
+      ? `Az alábbi bejelentés ${when} volt esedékes. Keress a weben, és bejelentésenként gyűjtsd össze: a tényleges eredményt (számmal, a hivatalos közlés szerint${p.slot.kind === "EARNINGS" ? "; EPS, árbevétel és az iránymutatás" : ""}), a piaci várakozást, az első piaci reakciót (forint, hozamok, indexek, devizák, kripto), és hogy mi várható ezután.`
+      : `Az alábbi kamatdöntés sajtótájékoztatója ${when} kezdődött. Keress a weben, és gyűjtsd össze: a döntéshozó fő üzeneteit és irányadását, mit vártak a piacok, a piaci reakciót a sajtótájékoztató alatt és után, és a várható kamatpályát.`
+  }
+
+Bejelentések:
+${list}
+
+A piaci reakciónál és a kilátásoknál ezekre az eszközökre figyelj:
+${p.assets.join("\n")}
+
+Ha egy bejelentés még nincs kint (csak előzetes vagy várakozás van), azt ne add vissza; ha egyik sincs kint, az items legyen üres.
+
+${RESEARCH_RULES}`;
+}
+
+export function buildEventPrompt(p: { slot: EventSlot; now: Date; exposure: string[]; notes: ResearchNotes }): string {
+  const { slot } = p;
+  const { list, when } = describeSlot(slot);
   const task =
     slot.phase === "release"
-      ? `Az alábbi bejelentés ${when} volt esedékes. Keress a weben, és tételenként add meg:
+      ? `Az alábbi bejelentés ${when} volt esedékes. A lenti híranyagból tételenként add meg:
 - actual: a tényleges eredmény (számmal, a hivatalos közlés szerint${slot.kind === "EARNINGS" ? "; gyorsjelentésnél az EPS és az árbevétel, és ha lényeges, az iránymutatás, pl. a beruházási terv" : ""});
 - expected: a piaci várakozás/konszenzus (forrásból, ne a digestből másold, ha eltér);
 - surprise: "above" (a várakozás felett), "below" (alatta), "inline" (megfelelt) vagy "unknown";
 - reaction: az első piaci reakció 1–2 mondatban (forint, hozamok, indexek – ami a lenti portfóliót érinti);
 - outlook: mi várható ezután most, hogy az eredmény és a várakozás ismert (pl. kamatpálya, következő lépések), és mit jelent ez a portfóliónak;
 - impact és affects: a portfólió érintett elemeire várható hatás.`
-      : `Az alábbi kamatdöntés sajtótájékoztatója ${when} kezdődött. Keress a weben, és tételenként add meg:
+      : `Az alábbi kamatdöntés sajtótájékoztatója ${when} kezdődött. A lenti híranyagból tételenként add meg:
 - actual: a döntéshozó fő üzenete, irányadása a sajtótájékoztatón (2–3 mondat);
 - expected: mit vártak a piacok a kommunikációtól;
 - surprise: "above" (a vártnál szigorúbb/magasabb kamatpálya), "below" (lazább), "inline" vagy "unknown";
@@ -465,9 +495,11 @@ ${list}
 A portfólió (súlyok a teljes vagyonból):
 ${p.exposure.join("\n")}
 
+${notesSection(p.notes)}
+
 Szabályok:
 - Ha a bejelentés még nincs kint (nincs hivatalos közlés), "released": false és üres "items".
-- Csak megbízható forrás (pl. Reuters, Bloomberg, FT, CNBC, MNB, KSH, BLS, Eurostat, Portfolio.hu). Tételenként legfeljebb 3 forrás; a "title" a kiadó rövid neve, az "url" egy valódi cikk, amit ténylegesen megnyitottál vagy a keresés visszaadott.
+- Tételenként legfeljebb 3 forrás a híranyagból; a "title" a kiadó rövid neve.
 - Ne találj ki számot, árfolyamot vagy idézetet: ha bizonytalan, hagyd ki (üres szöveg).
 - Minden tételhez pontosan egy elem, az "event" a fenti név legyen.
 - Röviden, magyarul.
@@ -478,8 +510,9 @@ A válasz kizárólag a megadott JSON-séma szerinti objektum legyen.`;
 export async function askEvent(
   engine: NewsEngine,
   prompt: string,
+  notes: ResearchNotes,
 ): Promise<{ answer: EventAnswer; costUsd?: number }> {
-  let cost = 0;
+  let cost = notes.costUsd ?? 0;
   let lastError = "";
   for (let attempt = 0; attempt < 2; attempt++) {
     const p = attempt
@@ -488,7 +521,7 @@ export async function askEvent(
     const r = await engine.run(p);
     cost += r.costUsd ?? 0;
     try {
-      return { answer: validateEventAnswer(extractJson(r.output)), costUsd: cost || undefined };
+      return { answer: validateEventAnswer(onlyKnownUrls(extractJson(r.output), notes)), costUsd: cost || undefined };
     } catch (e) {
       lastError = (e as Error).message;
       console.error(`news-event: invalid answer (${attempt + 1}/2): ${lastError}`);

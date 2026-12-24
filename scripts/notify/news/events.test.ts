@@ -28,7 +28,7 @@ import {
   validateEventAnswer,
   watchLine,
 } from "./events";
-import { fakeEngine, memoryStore } from "./testFakes";
+import { NOTES, fakeEngine, memoryStore } from "./testFakes";
 
 // All times are built from local time (new Date(y, m-1, d, h, min)), like the
 // code: the suite runs in Budapest, UTC and New York alike.
@@ -275,15 +275,15 @@ describe("the AI's answer", () => {
 
   it("a bad answer is asked again once, with the error; two bad ones fail", async () => {
     const engine = fakeEngine([{ released: true, items: [] }, good]);
-    const r = await askEvent(engine, "kérdés");
+    const r = await askEvent(engine, "kérdés", NOTES);
     expect(r.answer).toMatchObject({ released: true });
     expect(r.costUsd).toBeCloseTo(0.2);
     expect(engine.prompts[1]).toContain("nem volt érvényes");
-    await expect(askEvent(fakeEngine([{}, {}]), "kérdés")).rejects.toThrow(/kétszer is hibás/);
+    await expect(askEvent(fakeEngine([{}, {}]), "kérdés", NOTES)).rejects.toThrow(/kétszer is hibás/);
   });
 
   it("the answer's JSON may sit in text", async () => {
-    const r = await askEvent(fakeEngine([`Íme:\n${JSON.stringify(good)}\nVége.`]), "kérdés");
+    const r = await askEvent(fakeEngine([`Íme:\n${JSON.stringify(good)}\nVége.`]), "kérdés", NOTES);
     expect(r.answer).toMatchObject({ released: true });
   });
 });
@@ -293,7 +293,7 @@ describe("buildEventPrompt", () => {
   const exposure = ["- VWCE (ETF): 60%", "- Készpénz: 5%"];
 
   it("names the announcements, their time, the expectation and the exposure — no amounts", () => {
-    const p = buildEventPrompt({ slot, now: at(14, 14, 45), exposure });
+    const p = buildEventPrompt({ slot, now: at(14, 14, 45), exposure, notes: NOTES });
     expect(p).toContain("2026-10-14 (szerda) 14:30, budapesti idő szerint");
     expect(p).toContain("- US CPI (a digest szerinti várakozás: 3,0%)");
     expect(p).toContain("- Heti munkanélküli");
@@ -304,7 +304,7 @@ describe("buildEventPrompt", () => {
 
   it("a press conference asks for the message and the rate path", () => {
     const ev = register([{ event: "MNB-döntés", time: "14:00", followUp: true, kind: "MNB_RATE", pressTime: "15:00" }]);
-    const p = buildEventPrompt({ slot: ev.slots[1], now: at(14, 15, 50), exposure });
+    const p = buildEventPrompt({ slot: ev.slots[1], now: at(14, 15, 50), exposure, notes: NOTES });
     expect(p).toContain("sajtótájékoztatója 2026-10-14 (szerda) 15:00");
     expect(p).toContain("kamatpálya");
   });

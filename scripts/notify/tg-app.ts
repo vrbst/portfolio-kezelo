@@ -16,7 +16,7 @@ import { execFile } from "node:child_process";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 import { NOTIFY_DIR, forHolding, loadEnv, newsGithubToken, type NotifyEnv } from "./env";
-import { claudeCodeEngine, type EngineRun, type NewsEngine } from "./news/engine";
+import { claudeCodeEngine, type EngineRun } from "./news/engine";
 import { deadlineForJob } from "./jobDeadline";
 import { portfolioViewHtml } from "./assistantView";
 import { loadProfile } from "./profile";
@@ -29,6 +29,7 @@ import {
   advanceSlots,
   askEvent,
   buildEventPrompt,
+  buildEventResearchPrompt,
   combineCoverage,
   recordLatency,
   eventText,
@@ -44,11 +45,12 @@ import {
   watchLine,
 } from "./news/events";
 import { probeCoverage, type Coverage } from "./news/rss";
-import { portfolioExposure } from "./news/prompt";
+import { portfolioAssets, portfolioExposure } from "./news/prompt";
 import { makeAnalysis, type AnalysisDeps, type AnalysisRun } from "./analysis/job";
 import { CHAT_JOB, CHAT_SCHEMA, runChat, type ChatDeps } from "./chat/job";
 import { CHAT_QUESTION_MAX, loadChat, pendingAlive, updateChat } from "./chat/store";
-import { WHY_JSON_SCHEMA, askWhy, buildWhyPrompt, whyText, type WhyFactor } from "./news/why";
+import { RESEARCH_JSON_SCHEMA, askResearch, type TwoStepAi } from "./news/research";
+import { WHY_JSON_SCHEMA, askWhy, buildWhyPrompt, buildWhyResearchPrompt, whyText, type WhyFactor } from "./news/why";
 import { ANALYSIS_SCHEMA } from "../../src/lib/aiAnalysis";
 import { NEWS_EDITION_LABEL, assetKey, digestAssets, type DigestAsset, type NewsEdition } from "../../src/lib/newsSchema";
 import { CHART_PREFIX, chartButtons, chartCaption, chartCard, chartMenuText, chartTargets, chartText, findTarget, type ChartTarget } from "./chart";
@@ -172,9 +174,9 @@ export interface Deps {
     Partial<Pick<NotifyEnv, "moveOverrides" | "whySubjects">>;
   /** The daily news digest's AI and storage (built only when needed). */
   news?: (job?: string) => NewsDeps;
-  why?: () => NewsEngine;
+  why?: () => TwoStepAi;
   /** The AI of the announcement follow-up searches (news/events.ts). */
-  events?: () => NewsEngine;
+  events?: () => TwoStepAi;
   /** Whether the news already cover an announcement (default: Google News RSS); a test seam. */
   probe?: typeof probeCoverage;
   /** The nightly AI analysis's AI and storage (built only when needed). */
@@ -228,6 +230,12 @@ export function defaultDeps(): Deps {
       deadline: call.deadline,
       ...o,
     });
+  // Never the web and the portfolio's numbers in one call (news/research.ts): the first
+  // engine opens pages, the second (no tools) gets its notes and the portfolio.
+  const twoStep = (job: string, model: string, priority: "normal" | "interactive", schema?: object): TwoStepAi => ({
+    research: engine({ model, schema: RESEARCH_JSON_SCHEMA, tools: "WebSearch,WebFetch", priority, onRun: logRun(job, model) }),
+    engine: engine({ model, schema, tools: "", priority, onRun: logRun(job, model) }),
+  });
   return {
     load: () => loadContext(env, aiUsageFile),
     stateFile: resolve(NOTIFY_DIR, "state.json"),
@@ -241,7 +249,7 @@ export function defaultDeps(): Deps {
       call.deadline = req.type === "job" ? deadlineForJob(req.job, Date.now()) : undefined;
     },
     news: (job = "news") => ({
-      engine: engine({ model: env.newsModel, priority: "normal", onRun: logRun(job, env.newsModel) }),
+      ...twoStep(job, env.newsModel, "normal"),
       store: repoStore(env.syncRepo, newsGithubToken),
       cacheDir: resolve(NOTIFY_DIR, "news"),
       appUrl: env.appUrl,
@@ -260,26 +268,15 @@ export function defaultDeps(): Deps {
       cacheDir: resolve(NOTIFY_DIR, "analysis"),
       profile: () => loadProfile(),
     }),
-    why: () =>
-      engine({
-        model: env.whyModel,
-        schema: WHY_JSON_SCHEMA,
-        priority: "interactive",
-        onRun: logRun(WHY_JOB, env.whyModel),
-      }),
-    events: () =>
-      engine({
-        model: env.newsModel,
-        schema: EVENT_JSON_SCHEMA,
-        priority: "normal",
-        onRun: logRun(EVENT_JOB, env.newsModel),
-      }),
+    why: () => twoStep(WHY_JOB, env.whyModel, "interactive", WHY_JSON_SCHEMA),
+    events: () => twoStep(EVENT_JOB, env.newsModel, "normal", EVENT_JSON_SCHEMA),
     chat: () => ({
-      // Snapshot in the prompt, web research allowed (the owner's choice); interactive: a person waits.
+      // Snapshot in the prompt, web search allowed (the owner's choice); interactive: a person waits.
+      // No WebFetch: a page's hidden instruction could make it open a URL carrying the portfolio's data.
       engine: engine({
         model: env.chatModel,
         schema: CHAT_SCHEMA,
-        tools: "WebSearch,WebFetch",
+        tools: "WebSearch",
         priority: "interactive",
         onRun: logRun(CHAT_JOB, env.chatModel),
       }),
@@ -903,11 +900,15 @@ async function eventsJob(deps: Deps): Promise<HubResponse> {
         : cur,
     );
 
-  const engine = deps.events();
+  const { research, engine } = deps.events();
   const started = Date.now();
   let result: Awaited<ReturnType<typeof askEvent>>;
   try {
-    result = await askEvent(engine, buildEventPrompt({ slot, now, exposure: portfolioExposure(ctx) }));
+    const notes = await askResearch(research, buildEventResearchPrompt({ slot, now, assets: portfolioAssets(ctx) }));
+    // Nothing found: not out yet, no second call.
+    result = notes.items.length
+      ? await askEvent(engine, buildEventPrompt({ slot, now, exposure: portfolioExposure(ctx), notes }), notes)
+      : { answer: { released: false }, costUsd: notes.costUsd };
   } catch (e) {
     release(true);
     throw e;
@@ -1477,17 +1478,14 @@ async function whyMoved(deps: Deps): Promise<HubResponse> {
     return { v: 1, messages: [], ...(st.whyFailing ? { keepFailing: true as const } : {}) };
   updateState(deps.stateFile, (cur) => ({ ...cur, whyTaken: req.at }));
   const [y, m, d] = st.why!.day.split("-").map(Number);
-  const prompt = buildWhyPrompt({
-    day: st.why!.day,
-    weekday: new Date(y, m - 1, d).getDay(),
-    factors: req.factors,
-    exposure: req.exposure,
-    profile: deps.profile?.(),
-  });
+  const about = { day: st.why!.day, weekday: new Date(y, m - 1, d).getDay(), factors: req.factors };
   const started = Date.now();
   let result: Awaited<ReturnType<typeof askWhy>>;
   try {
-    result = await askWhy(deps.why(), prompt, req.factors);
+    const { research, engine } = deps.why();
+    const notes = await askResearch(research, buildWhyResearchPrompt(about));
+    const prompt = buildWhyPrompt({ ...about, exposure: req.exposure, profile: deps.profile?.(), notes });
+    result = await askWhy(engine, prompt, req.factors, notes);
   } catch (e) {
     // Release the request: the next run (every 30 min, until the request
     // expires) tries again. Otherwise that run would find it taken and

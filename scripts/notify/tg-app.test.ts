@@ -11,7 +11,7 @@ import { ROOT, parseMoveOverrides, parseWhySubjects } from "./env";
 import { contextAt } from "./testContext";
 import { alertMessages, runHandler, searchEdition, type Deps, type HubResponse } from "./tg-app";
 import { setMonthStarts } from "../../src/lib/monthStarts";
-import { fakeEngine, memoryStore } from "./news/testFakes";
+import { fakeResearch, fakeEngine, memoryStore } from "./news/testFakes";
 import { hubError } from "./hubError.fixture";
 import { fixtureNewsBody } from "../../src/test/newsFixture";
 import { VWCE, WBIT } from "../../src/test/fixture";
@@ -346,7 +346,7 @@ describe("news digest", () => {
   const newsDeps = (at: [number, number, number, number, number?], engine = fakeEngine([fixtureNewsBody()]), store = memoryStore()) => ({
     deps: {
       ...depsFor(() => contextAt(at)),
-      news: () => ({ engine, store, cacheDir: join(dir, "news"), appUrl: "https://example.com/app/" }),
+      news: () => ({ research: fakeResearch(), engine, store, cacheDir: join(dir, "news"), appUrl: "https://example.com/app/" }),
     } satisfies Deps,
     engine,
     store,
@@ -499,7 +499,7 @@ describe("/hirkereses", () => {
     let hub: "started" | "running" | Error = "started";
     const at = (when: [number, number, number, number, number?]): Deps => ({
       ...depsFor(() => contextAt(when)),
-      news: () => ({ engine, store, cacheDir: join(dir, "news"), appUrl: "https://example.com/app/" }),
+      news: () => ({ research: fakeResearch(), engine, store, cacheDir: join(dir, "news"), appUrl: "https://example.com/app/" }),
       runJob: async (job) => {
         if (hub instanceof Error) throw hub;
         started.push(job);
@@ -674,7 +674,7 @@ describe("Miért mozdult?", () => {
       load: async () => moveQuotes(current)(contextAt([2026, 10, 14, 10, (minute += 5)], tweak)),
       stateFile,
       env: { ...env1, ...extra },
-      why: () => engine,
+      why: () => ({ research: fakeResearch(), engine }),
       runJob: async (job) => {
         started.push(job);
         return "started";
@@ -867,7 +867,7 @@ describe("Miért mozdult?", () => {
         },
         stateFile,
         env: env2,
-        why: () => engine,
+        why: () => ({ research: fakeResearch(), engine }),
         runJob: async (job) => {
           started.push(job);
           return "started";
@@ -1330,7 +1330,7 @@ describe("notification settings (Beállítások → Telegram-értesítések)", (
       const engine = fakeEngine([fixtureNewsBody()]);
       const deps: Deps = {
         ...depsFor(() => contextAt(EVENING, withNotify({ ai: ai as NotifySettings["ai"] }))),
-        news: () => ({ engine, store: memoryStore(), cacheDir: join(dir, "news"), appUrl: "https://example.com/app/" }),
+        news: () => ({ research: fakeResearch(), engine, store: memoryStore(), cacheDir: join(dir, "news"), appUrl: "https://example.com/app/" }),
       };
       return { deps, engine };
     };

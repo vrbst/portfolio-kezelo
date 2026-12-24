@@ -1,3 +1,4 @@
+import { NOTES } from "./testFakes";
 import { describe, expect, it } from "vitest";
 import {
   emptyEventsFile,
@@ -139,7 +140,7 @@ describe("how an approximate slot is shown", () => {
   });
 
   it("the search prompt asks for the earnings after the close", () => {
-    const p = buildEventPrompt({ slot, now: at(21, 22, 30), exposure: [] });
+    const p = buildEventPrompt({ slot, now: at(21, 22, 30), exposure: [], notes: NOTES });
     expect(p).toContain("az amerikai tőzsde zárása után (nagyjából 22:00-tól");
     expect(p).toContain("EPS");
   });
@@ -201,7 +202,7 @@ describe("a time from the press", () => {
   it("is shown as approximate, the query stays out of the file", () => {
     const ev = register([budget], undefined, at(21, 9));
     expect(watchLine(ev, "2026-10-21")).toBe("2027-es költségvetés bemutatása ~13:00");
-    expect(buildEventPrompt({ slot: ev.slots[0], now: at(21, 13, 30), exposure: [] })).toContain(
+    expect(buildEventPrompt({ slot: ev.slots[0], now: at(21, 13, 30), exposure: [], notes: NOTES })).toContain(
       "13:00 körül (sajtóhír szerinti időpont)",
     );
     const [sub] = subscriptionsOf(ev);

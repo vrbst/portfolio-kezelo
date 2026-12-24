@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { contextAt } from "./testContext";
 import { fixtureNewsBody } from "../../src/test/newsFixture";
-import { fakeEngine, memoryStore } from "./news/testFakes";
+import { NOTES, fakeResearch, fakeEngine, memoryStore } from "./news/testFakes";
 import { ROOT } from "./env";
 import { PROFILE_MAX_CHARS, cleanProfile, loadProfile, profilePath, profileSection } from "./profile";
 import { buildNewsPrompt } from "./news/prompt";
@@ -60,16 +60,19 @@ describe("profileSection", () => {
   });
 });
 
-const NEWS_INPUT = { day: "2026-10-14", weekday: 3, edition: "evening" as const, exposure: ["- VWCE: 60%"], previous: [] };
+const NEWS_INPUT = { day: "2026-10-14", weekday: 3, edition: "evening" as const, exposure: ["- VWCE: 60%"], previous: [], notes: NOTES };
 const FACTOR: WhyFactor = { key: "portfolio", label: "Portfólió", pct: -2.4 };
+
+// The mark around the web notes is random on every call.
+const same = (p: string) => p.replace(/HIRANYAG-[0-9a-f]+/g, "HIRANYAG");
 
 describe("a promptok", () => {
   it("profil nélkül ugyanazt adják, mint korábban (a paraméter elhagyása = üres profil)", () => {
-    expect(buildNewsPrompt({ ...NEWS_INPUT, profile: undefined })).toBe(buildNewsPrompt(NEWS_INPUT));
-    expect(buildNewsPrompt({ ...NEWS_INPUT, profile: "" })).toBe(buildNewsPrompt(NEWS_INPUT));
+    expect(same(buildNewsPrompt({ ...NEWS_INPUT, profile: undefined }))).toBe(same(buildNewsPrompt(NEWS_INPUT)));
+    expect(same(buildNewsPrompt({ ...NEWS_INPUT, profile: "" }))).toBe(same(buildNewsPrompt(NEWS_INPUT)));
     expect(buildAnalysisPrompt("ctx", null, "")).toBe(buildAnalysisPrompt("ctx", null));
-    const why = { day: "2026-10-14", weekday: 3, factors: [FACTOR], exposure: ["- VWCE: 60%"] };
-    expect(buildWhyPrompt({ ...why, profile: "" })).toBe(buildWhyPrompt(why));
+    const why = { day: "2026-10-14", weekday: 3, factors: [FACTOR], exposure: ["- VWCE: 60%"], notes: NOTES };
+    expect(same(buildWhyPrompt({ ...why, profile: "" }))).toBe(same(buildWhyPrompt(why)));
   });
 
   it("a hírösszefoglaló promptja a portfólió után, a szabályok előtt tartalmazza a profilt", () => {
@@ -87,7 +90,7 @@ describe("a promptok", () => {
   });
 
   it("a „miért mozdult” prompt is tartalmazza", () => {
-    const p = buildWhyPrompt({ day: "2026-10-14", weekday: 3, factors: [FACTOR], exposure: ["- VWCE: 60%"], profile: PROFILE });
+    const p = buildWhyPrompt({ day: "2026-10-14", weekday: 3, factors: [FACTOR], exposure: ["- VWCE: 60%"], profile: PROFILE, notes: NOTES });
     expect(p).toContain(PROFILE);
     expect(p.indexOf(PROFILE)).toBeLessThan(p.indexOf("Szabályok:"));
   });
@@ -105,11 +108,11 @@ describe("a jobok a függőségeikben kapott profilt használják", () => {
 
   it("hírösszefoglaló: a deps.profile a promptba kerül; nélküle nem", async () => {
     const withProfile = fakeEngine([fixtureNewsBody()]);
-    await makeDigest(contextAt(EVENING), { engine: withProfile, store: memoryStore(), cacheDir: join(dir, "a"), appUrl: "https://example.com/", profile: () => PROFILE }, "evening", { reuseLocal: false });
+    await makeDigest(contextAt(EVENING), { research: fakeResearch(), engine: withProfile, store: memoryStore(), cacheDir: join(dir, "a"), appUrl: "https://example.com/", profile: () => PROFILE }, "evening", { reuseLocal: false });
     expect(withProfile.prompts[0]).toContain(PROFILE);
 
     const without = fakeEngine([fixtureNewsBody()]);
-    await makeDigest(contextAt(EVENING), { engine: without, store: memoryStore(), cacheDir: join(dir, "b"), appUrl: "https://example.com/" }, "evening", { reuseLocal: false });
+    await makeDigest(contextAt(EVENING), { research: fakeResearch(), engine: without, store: memoryStore(), cacheDir: join(dir, "b"), appUrl: "https://example.com/" }, "evening", { reuseLocal: false });
     expect(without.prompts[0]).not.toContain("A kripto nem érdekel");
     expect(without.prompts[0]).not.toMatch(/preferenciái/);
   });

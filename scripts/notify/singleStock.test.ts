@@ -1,3 +1,4 @@
+import { NOTES } from "./news/testFakes";
 import { describe, expect, it } from "vitest";
 import { historyGaps, withLiveHistory } from "./data";
 import { buildWhyPrompt } from "./news/why";
@@ -40,6 +41,7 @@ describe("bot: új papír a commitolt history.json-ban nincs benne", () => {
 describe("bot: miért mozdult — egyedi részvény", () => {
   it("részvénynél a cég híreire keres, nem indexet magyaráz", () => {
     const prompt = buildWhyPrompt({
+      notes: NOTES,
       day: "2026-10-08",
       weekday: 4,
       factors: [{ key: AAPL, label: "AAPL", pct: -0.04, name: "Apple Inc.", ticker: "AAPL", isin: AAPL, currency: "USD", type: "stock" }],

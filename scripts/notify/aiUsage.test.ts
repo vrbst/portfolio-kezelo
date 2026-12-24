@@ -18,7 +18,7 @@ import {
 import { aiUsageRecord, runHandler, type Deps, type HubResponse } from "./tg-app";
 import { weeklyText } from "./reports";
 import { contextAt } from "./testContext";
-import { fakeEngine, memoryStore } from "./news/testFakes";
+import { fakeResearch, fakeEngine, memoryStore } from "./news/testFakes";
 import { fixtureNewsBody } from "../../src/test/newsFixture";
 
 let dir: string;
@@ -236,7 +236,7 @@ describe("the bot", () => {
       env,
       news: (job) => {
         jobs.push(job ?? "");
-        return { engine, store, cacheDir: join(dir, "news"), appUrl: "https://example.com/app/" };
+        return { research: fakeResearch(), engine, store, cacheDir: join(dir, "news"), appUrl: "https://example.com/app/" };
       },
       runJob: async () => "started",
     };

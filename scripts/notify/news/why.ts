@@ -1,5 +1,6 @@
 import type { NewsEngine } from "./engine";
-import { extractJson } from "./job";
+import { extractJson } from "./json";
+import { RESEARCH_RULES, notesSection, onlyKnownUrls, type ResearchNotes } from "./research";
 import { esc, pct } from "../reports";
 import { profileSection } from "../profile";
 
@@ -89,15 +90,24 @@ export function validateWhyAnswer(x: unknown, factors: WhyFactor[]): WhyAnswer {
 
 const WEEKDAYS = ["vasárnap", "hétfő", "kedd", "szerda", "csütörtök", "péntek", "szombat"];
 
-export function buildWhyPrompt(p: {
-  day: string;
-  weekday: number;
-  factors: WhyFactor[];
-  exposure?: string[];
-  /** The user's investment preferences (from the assistant), if any. */
-  profile?: string;
-}): string {
-  const lines = p.factors.map((f) => {
+/** The web step's brief: the movers' public names only, nothing about the portfolio (see research.ts). */
+export function buildWhyResearchPrompt(p: { day: string; weekday: number; factors: WhyFactor[] }): string {
+  const lines = factorLines(p.factors.filter((f) => f.key !== "portfolio"));
+  // The whole portfolio's own move is private: the general market picture explains it.
+  if (p.factors.some((f) => f.key === "portfolio"))
+    lines.push("- általános piaci kép: a forint (EUR/HUF, USD/HUF), a globális részvényindexek, a magyar és nemzetközi hozamok, a kripto mai mozgása és oka");
+  return `Piaci hírkutató vagy egy magyar befektetési hírlevélnél. Ma ${p.day}, ${WEEKDAYS[p.weekday]}.
+
+Keress a weben, és tételenként gyűjtsd össze, mi mozgatta ma az alábbiakat (a title-ben a tétel neve is legyen benne):
+${lines.join("\n")}
+
+Ha valamire nem találsz egyértelmű okot, azt is írd le.
+
+${RESEARCH_RULES}`;
+}
+
+function factorLines(factors: WhyFactor[]): string[] {
+  return factors.map((f) => {
     const head = `- factor: "${f.key}" — `;
     const swing = f.swing
       ? f.swing.from === "low"
@@ -125,17 +135,31 @@ export function buildWhyPrompt(p: {
           : "";
     return `${head}${what}${quoted}: ${move}${fund}`;
   });
+}
+
+export function buildWhyPrompt(p: {
+  day: string;
+  weekday: number;
+  factors: WhyFactor[];
+  exposure?: string[];
+  /** The user's investment preferences (from the assistant), if any. */
+  profile?: string;
+  notes: ResearchNotes;
+}): string {
+  const lines = factorLines(p.factors);
   const exposure = p.exposure?.length
     ? `\n\nA portfólió összetétele (súlyok a teljes vagyonból):\n${p.exposure.join("\n")}`
     : "";
   return `Te egy magyar magánbefektető piaci hírszerkesztője vagy. Ma ${p.day}, ${WEEKDAYS[p.weekday]}.
 
-Az alábbi tételek ma szokatlanul nagyot mozdultak. Keress a weben, és tényezőnként 2–3 mondatban magyarázd el, mi mozgatta őket ma:
+Az alábbi tételek ma szokatlanul nagyot mozdultak. A lenti híranyagból tényezőnként 2–3 mondatban magyarázd el, mi mozgatta őket ma:
 ${lines.join("\n")}${exposure}${profileSection(p.profile)}
+
+${notesSection(p.notes)}
 
 Szabályok:
 - Minden fenti tényezőhöz pontosan egy elem, a "factor" mezőben a fenti azonosítóval.
-- Csak megbízható forrás (pl. Reuters, Bloomberg, FT, CNBC, MNB, Portfolio.hu, telex.hu, hvg.hu). Legfeljebb 3 forrás tényezőnként; a forrás "title" mezője a kiadó rövid neve (pl. "Reuters"), az "url" egy valódi cikk, amit ténylegesen megnyitottál vagy a keresés visszaadott.
+- Legfeljebb 3 forrás tényezőnként a híranyagból; a forrás "title" mezője a kiadó rövid neve (pl. "Reuters").
 - Ha nem találsz egyértelmű okot, írd meg röviden, és ne találj ki semmit: számot, árfolyamot, idézetet csak forrásból.
 - Röviden, magyarul.
 
@@ -146,8 +170,9 @@ export async function askWhy(
   engine: NewsEngine,
   prompt: string,
   factors: WhyFactor[],
+  notes: ResearchNotes,
 ): Promise<{ answer: WhyAnswer; costUsd?: number }> {
-  let cost = 0;
+  let cost = notes.costUsd ?? 0;
   let lastError = "";
   for (let attempt = 0; attempt < 2; attempt++) {
     const p = attempt
@@ -156,7 +181,7 @@ export async function askWhy(
     const r = await engine.run(p);
     cost += r.costUsd ?? 0;
     try {
-      return { answer: validateWhyAnswer(extractJson(r.output), factors), costUsd: cost || undefined };
+      return { answer: validateWhyAnswer(onlyKnownUrls(extractJson(r.output), notes), factors), costUsd: cost || undefined };
     } catch (e) {
       lastError = (e as Error).message;
       console.error(`why: invalid answer (${attempt + 1}/2): ${lastError}`);

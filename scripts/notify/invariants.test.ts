@@ -1,3 +1,4 @@
+import { fakeResearch } from "./news/testFakes";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import fc from "fast-check";
 import { computePlanNeeds, buildMonthlyPlan, defaultPlanAmount, type MonthlyPlan } from "../../src/lib/monthlyPlan";
@@ -406,7 +407,7 @@ describe("Miért mozdult?: on any day's sequence of moves", () => {
           },
           stateFile,
           env: { bigMovePct: 1, positionMovePct: 1, wealthStepHuf: 1_000_000, drawdownStepPct: 5 },
-          why: () => engine,
+          why: () => ({ research: fakeResearch(), engine }),
           runJob: async (job) => {
             started.push(job);
             return "started";

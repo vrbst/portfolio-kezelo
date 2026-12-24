@@ -10,7 +10,7 @@ import { ROOT } from "./env";
 import { contextAt } from "./testContext";
 import { runHandler, type Deps, type HubResponse } from "./tg-app";
 import { MAX_SEARCH_TRIES, PRESS_DELAY_MIN, RETRY_MIN } from "./news/events";
-import { fakeEngine, memoryStore } from "./news/testFakes";
+import { fakeResearch, fakeEngine, memoryStore } from "./news/testFakes";
 import type { Coverage } from "./news/rss";
 import type { EventsState } from "./state";
 
@@ -84,8 +84,8 @@ function setup(opts: { upcoming?: NewsUpcoming[]; answers?: unknown[]; ai?: Part
     load: async () => contextAt(clock, withNotify({ newsMorning: "notify", newsEvening: "notify", ...opts.ai })),
     stateFile,
     env,
-    news: () => ({ engine: news, store, cacheDir: join(dir, "news"), appUrl: "https://example.com/app/" }),
-    events: () => events,
+    news: () => ({ research: fakeResearch(), engine: news, store, cacheDir: join(dir, "news"), appUrl: "https://example.com/app/" }),
+    events: () => ({ research: fakeResearch(), engine: events }),
     probe: async (kind, text) => {
       probed.push(kind);
       searched.push(text);

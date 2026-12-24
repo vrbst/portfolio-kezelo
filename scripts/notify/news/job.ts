@@ -23,7 +23,9 @@ import {
 import { getRepoFile, putRepoFile, type SyncConfig } from "../../../src/lib/sync";
 import type { Context } from "../data";
 import type { NewsEngine } from "./engine";
-import { buildNewsPrompt, portfolioExposure } from "./prompt";
+import { extractJson } from "./json";
+import { buildNewsPrompt, buildNewsResearchPrompt, portfolioAssets, portfolioExposure } from "./prompt";
+import { askResearch, onlyKnownUrls, type ResearchNotes, type TwoStepAi } from "./research";
 
 /** Where the digests live: the sync repo (a fake in the tests). */
 export interface NewsStore {
@@ -31,8 +33,7 @@ export interface NewsStore {
   write(path: string, text: string, message: string): Promise<void>;
 }
 
-export interface NewsDeps {
-  engine: NewsEngine;
+export interface NewsDeps extends TwoStepAi {
   store: NewsStore;
   /** Local copies of the digests (a rerun after a failed upload reuses them). */
   cacheDir: string;
@@ -66,13 +67,13 @@ export function repoStore(repo: string, token: () => string): NewsStore {
   };
 }
 
-/** The JSON object in a model answer that may carry text around it. */
-export function extractJson(output: unknown): unknown {
-  if (typeof output !== "string") return output;
-  const from = output.indexOf("{");
-  const to = output.lastIndexOf("}");
-  if (from < 0 || to < from) throw new Error("A válaszban nincs JSON-objektum.");
-  return JSON.parse(output.slice(from, to + 1));
+export { extractJson };
+
+/** Without the news left with no source (a made-up link was dropped): the rest of the digest stands. */
+function sourcedOnly(x: unknown): unknown {
+  const d = x as { items?: unknown } | null;
+  if (!Array.isArray(d?.items)) return x;
+  return { ...d, items: d.items.filter((it) => !Array.isArray(it?.sources) || it.sources.length > 0) };
 }
 
 /**
@@ -82,8 +83,9 @@ export function extractJson(output: unknown): unknown {
 export async function askDigest(
   engine: NewsEngine,
   prompt: string,
+  notes: ResearchNotes,
 ): Promise<{ body: NewsDigestBody; costUsd?: number }> {
-  let cost = 0;
+  let cost = notes.costUsd ?? 0;
   let lastError = "";
   for (let attempt = 0; attempt < 2; attempt++) {
     const p = attempt
@@ -92,7 +94,7 @@ export async function askDigest(
     const r = await engine.run(p);
     cost += r.costUsd ?? 0;
     try {
-      return { body: validateDigestBody(extractJson(r.output)), costUsd: cost || undefined };
+      return { body: validateDigestBody(sourcedOnly(onlyKnownUrls(extractJson(r.output), notes))), costUsd: cost || undefined };
     } catch (e) {
       lastError = (e as Error).message;
       console.error(`news: invalid answer (${attempt + 1}/2): ${lastError}`);
@@ -156,16 +158,21 @@ export async function makeDigest(
   let digest = opts.reuseLocal ? readCache(deps.cacheDir, day, edition) : null;
   if (digest) console.error(`news: reusing the local digest ${day} ${edition}`);
   else {
+    const started = Date.now();
+    const previous = (index?.entries ?? []).filter((d) => digestKey(d) < key);
+    const when = { day, weekday: ctx.at.getDay(), edition, assets: portfolioAssets(ctx), last: previous[0] };
+    const notes = await askResearch(deps.research, buildNewsResearchPrompt(when), { minItems: 1 });
+    console.error(`news: ${notes.items.length} research notes in ${Math.round((Date.now() - started) / 1000)} s`);
     const prompt = buildNewsPrompt({
       day,
       weekday: ctx.at.getDay(),
       edition,
+      notes,
       exposure: portfolioExposure(ctx),
-      previous: (index?.entries ?? []).filter((d) => digestKey(d) < key),
+      previous,
       profile: deps.profile?.(),
     });
-    const started = Date.now();
-    const { body, costUsd } = await askDigest(deps.engine, prompt);
+    const { body, costUsd } = await askDigest(deps.engine, prompt, notes);
     console.error(
       `news: ${body.items.length} items in ${Math.round((Date.now() - started) / 1000)} s` +
         (costUsd != null ? `, ~$${costUsd.toFixed(2)} at API prices` : ""),

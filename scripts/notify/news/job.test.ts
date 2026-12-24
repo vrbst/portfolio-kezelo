@@ -7,7 +7,7 @@ import { savingsGoals } from "../../../src/test/fixture";
 import { fixtureDigest, fixtureNewsBody } from "../../../src/test/newsFixture";
 import { NEWS_INDEX_PATH, validateDigest, validateNewsIndex, withIndexEntry } from "../../../src/lib/newsSchema";
 import { parseClaudeCodeOutput, type NewsEngine } from "./engine";
-import { fakeEngine, memoryStore } from "./testFakes";
+import { NOTES, fakeResearch, fakeEngine, memoryStore } from "./testFakes";
 import { extractJson, latestDigest, makeDigest, type NewsDeps, type NewsStore } from "./job";
 import { buildNewsPrompt, portfolioExposure } from "./prompt";
 
@@ -23,6 +23,7 @@ afterEach(() => {
 });
 
 const deps = (engine: NewsEngine, store: NewsStore): NewsDeps => ({
+  research: fakeResearch(),
   engine,
   store,
   cacheDir: join(dir, "cache"),
@@ -130,7 +131,7 @@ describe("what the AI is told", () => {
   it("weights and instruments only: no amount, no goal name", () => {
     const ctx = contextAt(WED_EVENING);
     const exposure = portfolioExposure(ctx);
-    const prompt = buildNewsPrompt({ day: "2026-10-14", weekday: 3, edition: "morning", exposure, previous: [] });
+    const prompt = buildNewsPrompt({ day: "2026-10-14", weekday: 3, edition: "morning", exposure, previous: [], notes: NOTES });
     expect(exposure.join("\n")).toMatch(/VWCE.*\d+%/);
     // Stored as local midnight (UTC: the day before): the local day counts.
     expect(exposure.join("\n")).toMatch(/D261118 .*lejárat: 2026-11-18/);
