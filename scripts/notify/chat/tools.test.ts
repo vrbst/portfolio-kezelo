@@ -16,6 +16,9 @@ vi.mock("../hubClient", async (original) => ({
 // The real usage log (.notify/ai-usage.jsonl) must not get the test's run.
 vi.mock("../aiUsage", async (original) => ({ ...(await original<typeof import("../aiUsage")>()), appendAiUsage: () => {} }));
 
+// The web step goes through Vox (..\\vox) where he is installed: a test must never start his real search.
+vi.stubEnv("VOX_ROOT", "nincs-ilyen-mappa");
+
 const { defaultDeps } = await import("../tg-app");
 
 beforeEach(() => void (asked.length = 0));

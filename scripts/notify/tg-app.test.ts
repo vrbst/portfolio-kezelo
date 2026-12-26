@@ -369,6 +369,17 @@ describe("news digest", () => {
     expect(engine.prompts).toHaveLength(1);
   });
 
+  it("Vox sends the digest; when he can't, our own bot does", async () => {
+    const sent: string[] = [];
+    const { deps } = newsDeps(EVENING);
+    const r = await call(jobReq("news-evening"), { ...deps, deliverNews: async (html) => (sent.push(html), true) });
+    expect(r).toEqual({ v: 1, messages: [] });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain("📰 <b>Napzárta – 2026. okt. 14.</b>");
+    const manual = JSON.stringify({ ...JSON.parse(jobReq("news-evening")), manual: true });
+    expect((await call(manual, { ...deps, deliverNews: async () => false })).messages).toHaveLength(1);
+  });
+
   it("the morning and the evening edition are separate runs", async () => {
     const m = newsDeps(MORNING);
     const r = await call(jobReq("news-morning"), m.deps);

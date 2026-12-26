@@ -111,6 +111,11 @@ letisztult, modern felületen mutatja a teljes portfóliót: TBSZ-számlák (tö
   eszközt követő papírnál megadható, mire
   keressen a „Miért?” (`NOTIFY_WHY_SUBJECT="WBIT=Bitcoin (BTC)"`, több
   pontosvesszővel elválasztva; alapból ez). A hibás bejegyzéseket kihagyja.
+- **Vox, a hírszerkesztő** – ha a `..\vox` app megvan és van hub-kulcsa, a hírek
+  (reggeli, esti, „miért mozdult”, bejelentések) webes keresését ő végzi, és a kész
+  üzenet az ő nevében, az asszisztens botján megy ki (`scripts/notify/vox.ts`). A
+  portfóliót ismerő második AI-lépés itt marad. Vox nélkül minden a régi: saját
+  keresés, saját bot. A `/hirkereses` válasza mindig ide jön.
 - **Bejelentések utókövetése** – a reggeli/esti hírkeresés a következő napok
   eseményeinél megadja a pontos időpontot (hivatalos naptárból, budapesti idő),
   a fajtáját (`US_CPI`, `MNB_RATE`…), a konszenzust, és megjelöli, melyiknek

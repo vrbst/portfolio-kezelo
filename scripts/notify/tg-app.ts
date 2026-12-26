@@ -128,6 +128,8 @@ import {
 import { FX_MOVE_KEY } from "../../src/lib/moveAlerts";
 import { leftoverMonth, parseLeftoverAmount } from "../../src/lib/leftover";
 import { bondNoticeMessages } from "./bondNotices";
+import { hubAsk } from "./hubClient";
+import { voxAsk, voxDeliver, voxProcess } from "./vox";
 
 // ---- protocol (the parts we use) ------------------------------------------
 
@@ -179,6 +181,8 @@ export interface Deps {
   events?: () => TwoStepAi;
   /** Whether the news already cover an announcement (default: Google News RSS); a test seam. */
   probe?: typeof probeCoverage;
+  /** Sends a finished news message in Vox's name (vox.ts); false or absent: our own bot sends it. */
+  deliverNews?: (html: string) => Promise<boolean>;
   /** The nightly AI analysis's AI and storage (built only when needed). */
   analysis?: (o?: { priority?: "interactive" | "normal" | "background" }) => AnalysisDeps;
   fundamentals?: () => FundamentalsDeps;
@@ -223,7 +227,7 @@ export function defaultDeps(): Deps {
   // Every AI call goes to the my-claude-hub; this request's id is its run_id
   // there, and a time-windowed job's calls share one start deadline.
   const call: { runId?: string; deadline?: Date } = {};
-  const engine = (o: Pick<Parameters<typeof claudeCodeEngine>[0], "model" | "schema" | "tools" | "priority" | "onRun">) =>
+  const engine = (o: Pick<Parameters<typeof claudeCodeEngine>[0], "model" | "schema" | "tools" | "priority" | "onRun" | "askImpl">) =>
     claudeCodeEngine({
       hub: { baseUrl: env.hubUrl, apiKey: env.hubKey },
       runId: call.runId,
@@ -232,8 +236,10 @@ export function defaultDeps(): Deps {
     });
   // Never the web and the portfolio's numbers in one call (news/research.ts): the first
   // engine opens pages, the second (no tools) gets its notes and the portfolio.
+  // The first one is Vox's work (vox.ts).
+  const vox = voxProcess(process.env.VOX_ROOT || resolve(NOTIFY_DIR, "..", "..", "vox"));
   const twoStep = (job: string, model: string, priority: "normal" | "interactive", schema?: object): TwoStepAi => ({
-    research: engine({ model, schema: RESEARCH_JSON_SCHEMA, tools: "WebSearch,WebFetch", priority, onRun: logRun(job, model) }),
+    research: engine({ model, schema: RESEARCH_JSON_SCHEMA, tools: "WebSearch,WebFetch", priority, onRun: logRun(job, model), askImpl: voxAsk(job, vox, hubAsk) }),
     engine: engine({ model, schema, tools: "", priority, onRun: logRun(job, model) }),
   });
   return {
@@ -269,6 +275,7 @@ export function defaultDeps(): Deps {
       profile: () => loadProfile(),
     }),
     why: () => twoStep(WHY_JOB, env.whyModel, "interactive", WHY_JSON_SCHEMA),
+    deliverNews: voxDeliver(vox),
     events: () => twoStep(EVENT_JOB, env.newsModel, "normal", EVENT_JSON_SCHEMA),
     chat: () => ({
       // Snapshot in the prompt, web search allowed (the owner's choice); interactive: a person waits.
@@ -759,11 +766,16 @@ async function news(deps: Deps, edition: NewsEdition, manual: boolean): Promise<
     await publishEventsSafe(deps, nd.store);
   }
   if (scheduled && mode === "silent") return { v: 1, messages: [] };
-  return {
-    v: 1,
-    messages: [msg(newsText(run.digest, ctx, nd.appUrl, run.uploadError, watching), onDemand)],
-  };
+  const text = newsText(run.digest, ctx, nd.appUrl, run.uploadError, watching);
+  // The answer to /hirkereses comes where it was asked.
+  return onDemand ? { v: 1, messages: [msg(text, true)] } : newsResponse(text, deps);
 }
+
+/** A news message on its way: Vox sends it, or, if he can't, our own bot. */
+const newsResponse = async (html: string, deps: Deps): Promise<HubResponse> => ({
+  v: 1,
+  messages: (await deps.deliverNews?.(html)) ? [] : [msg(html)],
+});
 
 // ---- following up the announcements ---------------------------------------
 
@@ -954,7 +966,7 @@ async function eventsJob(deps: Deps): Promise<HubResponse> {
   );
   await publishEventsSafe(deps, deps.news(EVENT_JOB).store);
   if (mode === "silent") return { v: 1, messages: [] };
-  return { v: 1, messages: [msg(eventText(results))] };
+  return newsResponse(eventText(results), deps);
 }
 
 /**
@@ -1500,7 +1512,7 @@ async function whyMoved(deps: Deps): Promise<HubResponse> {
     `why: ${answer.items.length} explained in ${Math.round((Date.now() - started) / 1000)} s` +
       (costUsd != null ? `, ~$${costUsd.toFixed(2)} at API prices` : ""),
   );
-  return { v: 1, messages: [msg(whyText(req.factors, answer))] };
+  return newsResponse(whyText(req.factors, answer), deps);
 }
 
 /** From this hour on Friday the week's report is due (Xetra closes 17:30). */
