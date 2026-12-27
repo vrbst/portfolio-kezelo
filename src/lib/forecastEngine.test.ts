@@ -3,12 +3,12 @@ import fc from "fast-check";
 import type { PortfolioSummary } from "./portfolio";
 import type { Transaction } from "./model";
 import {
-  backtest,
   deflateResult,
   detectRecurringSavings,
   dropForecastSnapshot,
-  firstReach,
+  forecastHorizon,
   forecastMilestones,
+  medianEndValue,
   loadForecastSnapshots,
   mergeForecastSnapshots,
   monthsUntil,
@@ -231,12 +231,12 @@ describe("projectForecast – rules for any input", () => {
 describe("deflateResult – today's forint", () => {
   const r = run(portfolio(1_000_000), { annualReturn: { pess: 0.03, real: 0.06, opt: 0.09 }, months: 24 });
 
-  it("divides month i by (1+inflation)^(i/12); the paid-in capital stays nominal", () => {
+  it("divides month i by (1+inflation)^(i/12), the paid-in capital too", () => {
     const d = deflateResult(r, 0.05);
     expect(d.points[12].real).toBeCloseTo(r.points[12].real / 1.05, 6);
     expect(d.points[24].opt).toBeCloseTo(r.points[24].opt / 1.05 ** 2, 6);
     expect(d.points[0].real).toBe(r.points[0].real);
-    expect(d.points[24].contributed).toBe(r.points[24].contributed);
+    expect(d.points[24].contributed).toBeCloseTo(r.points[24].contributed / 1.05 ** 2, 6);
     // The nominal result is left untouched.
     expect(r.points[12].real).toBeCloseTo(1_060_000, 4);
   });
@@ -276,13 +276,25 @@ describe("projectMonteCarlo", () => {
     expect(one.shortfallProb).toBe(0);
   });
 
-  it("the average path grows at the realistic return (the median a bit below)", () => {
-    const mc = projectMonteCarlo(portfolio(1_000_000), assume({ annualReturn: { pess: 0, real: 0.06, opt: 0 }, months: 120 }), [], { sigma: 0.15, runs: 4000, seed: 3 }, NOW);
-    const last = mc.dist![120];
-    const mean = last.reduce((t, v) => t + v, 0) / last.length;
-    expect(mean / (1_000_000 * 1.06 ** 10)).toBeGreaterThan(0.95);
-    expect(mean / (1_000_000 * 1.06 ** 10)).toBeLessThan(1.05);
-    expect(mc.points[120].real).toBeLessThan(1_000_000 * 1.06 ** 10);
+  it("the middle line grows at the return shown to the user, whatever the volatility", () => {
+    // Before: the MEAN grew at it, so the median lagged the "reális" line by 17% in 20 years.
+    for (const sigma of [0.1, 0.2]) {
+      const mc = projectMonteCarlo(portfolio(1_000_000), assume({ annualReturn: { pess: 0, real: 0.06, opt: 0 }, months: 240 }), [], { sigma, runs: 4000, seed: 3 }, NOW);
+      const ratio = mc.points[240].real / (1_000_000 * 1.06 ** 20);
+      expect(ratio).toBeGreaterThan(0.94);
+      expect(ratio).toBeLessThan(1.06);
+    }
+  });
+
+  it("a month's number does not depend on how far the forecast looks", () => {
+    const o = { sigma: 0.15, runs: 200 };
+    const far = projectMonteCarlo(s, { ...a, months: 240 }, [], o, NOW);
+    expect(projectMonteCarlo(s, a, [], o, NOW).points[120]).toEqual(far.points[120]);
+  });
+
+  it("medianEndValue is the last middle point", () => {
+    const o = { sigma: 0.15, runs: 200 };
+    expect(medianEndValue(s, a, [], o, NOW)).toBe(projectMonteCarlo(s, a, [], o, NOW).points[120].real);
   });
 
   it("an unaffordable expense runs dry on every path", () => {
@@ -294,12 +306,6 @@ describe("projectMonteCarlo", () => {
 
 describe("target finder", () => {
   const r = run(portfolio(1_000_000), { monthlySavingHuf: 100_000, months: 36 });
-
-  it("firstReach: the first month at or above the target, or null", () => {
-    expect(firstReach(r, "real", 1_000_000)).toBe("2026-10");
-    expect(firstReach(r, "real", 2_000_000)).toBe("2027-08"); // 10 savings in
-    expect(firstReach(r, "real", 99_000_000)).toBeNull();
-  });
 
   it("probAtLeast: the share of paths at or above", () => {
     const fake = { dist: [Float64Array.from([1, 2, 3, 4])] } as unknown as ForecastResult;
@@ -345,23 +351,6 @@ describe("target finder", () => {
       ),
       { numRuns: 60 },
     );
-  });
-});
-
-describe("backtest", () => {
-  const y = 365.25 * 24 * 3600 * 1000;
-  it("replays the assumed returns with the actual deposits", () => {
-    const bt = backtest(
-      [
-        { ts: 0, value: 1_000_000, invested: 1_000_000 },
-        { ts: y, value: 1_300_000, invested: 1_200_000 },
-      ],
-      { pess: 0, real: 0.1, opt: 0.2 },
-    );
-    expect(bt[1].pess).toBeCloseTo(1_200_000, 6);
-    expect(bt[1].real).toBeCloseTo(1_300_000, 6);
-    expect(bt[1].opt).toBeCloseTo(1_400_000, 6);
-    expect(backtest([{ ts: 0, value: 1, invested: 1 }], { pess: 0, real: 0, opt: 0 })).toEqual([]);
   });
 });
 
@@ -563,5 +552,14 @@ describe("snapshots, milestones, helpers", () => {
     expect(monthsUntil("2027-01-31", NOW)).toBe(3);
     expect(monthsUntil("2025-12", NOW)).toBe(-10);
     expect(monthsUntil("rossz", NOW)).toBeNaN();
+  });
+});
+
+describe("the date the forecast looks at", () => {
+  it("a future target month sets the horizon; missing or past falls back to `months`", () => {
+    expect(forecastHorizon({ targetMonth: "2036-10", months: 60 }, NOW)).toBe(120);
+    for (const targetMonth of ["", "2026-10", "2020-01", "rossz"])
+      expect(forecastHorizon({ targetMonth, months: 60 }, NOW)).toBe(60);
+    expect(forecastHorizon({ targetMonth: "2999-01", months: 60 }, NOW)).toBe(480);
   });
 });

@@ -106,18 +106,16 @@ A 2026. 11. 18. lejárt (~1 000 000 Ft), de még szerepel a portfólióban. I
    novemberi keret: 15 278 Ft, ebből teljesítve 0 Ft
 
 ==== /elorejelzes ====
-🔮 <b>Előrejelzés</b> (névleges Ft)
-Havi megtakarítás: 200 000 Ft
-Hozam: 3,0% / 6,0% / 9,0% (pessz. / reális / opt.)
+🔮 <b>Előrejelzés</b> (mai forintban)
+Havi megtakarítás: 200 000 Ft, évente az inflációval nő
+Hozam: 6,0%
 
-+1 év: <b>9 713 001 Ft</b>
-   sáv 9 515 753 Ft – 9 910 218 Ft
-+3 év: <b>15 830 456 Ft</b>
-   sáv 15 085 158 Ft – 16 613 240 Ft
-+5 év: <b>22 853 232 Ft</b>
-   sáv 21 013 212 Ft – 24 858 639 Ft
-+10 év: <b>44 141 711 Ft</b>
-   sáv 37 116 990 Ft – 52 656 047 Ft
++1 év: <b>9,41 M Ft</b>
+   valószínű sáv 8,35 M Ft – 10,58 M Ft
++5 év: <b>20,27 M Ft</b>
+   valószínű sáv 17,03 M Ft – 24,04 M Ft
++10 év: <b>35,47 M Ft</b>
+   valószínű sáv 28,48 M Ft – 44,97 M Ft
 
 ==== /terv ====
 💶 <b>Havi terv – 2026. november</b> (200 000 Ft)

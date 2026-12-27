@@ -427,7 +427,7 @@ function forecastChart(ctx: Context, o: ChartOptions): ChartData {
   const pts = result.points.slice(0, asked * 12 + 1);
   // The settings may cap the horizon below what was asked: say what is drawn.
   const years = Math.round((pts.length - 1) / 12);
-  const title = `Előrejelzés (névleges Ft) – ${years} év${years < asked ? ` (a beállított horizont ${years} év)` : ""}`;
+  const title = `Előrejelzés (mai Ft) – ${years} év${years < asked ? ` (a beállított horizont ${years} év)` : ""}`;
   if (pts.length < 2) return empty(title);
   const last = pts[pts.length - 1];
   const m = money(o.hide);
@@ -441,16 +441,16 @@ function forecastChart(ctx: Context, o: ChartOptions): ChartData {
       { values: pts.map((p) => p.real), color: colors.value },
     ],
     legend: [
-      { name: "reális", color: colors.value },
-      { name: "pesszimista", color: colors.bad },
-      { name: "optimista", color: colors.good },
+      { name: "középérték", color: colors.value },
+      { name: "kedvezőtlen", color: colors.bad },
+      { name: "kedvező", color: colors.good },
       { name: "befizetett tőke", color: colors.muted },
     ],
     yLabel: (v) => (o.hide ? MASK : mft(v)),
     xFirst: pts[0].month,
     xLast: last.month,
     summary: [
-      `${last.month}: reális ${m(last.real, mft)} · sáv ${m(last.pess, mft)} – ${m(last.opt, mft)}`,
+      `${last.month}: középérték ${m(last.real, mft)} · sáv ${m(last.pess, mft)} – ${m(last.opt, mft)}`,
     ],
   };
 }

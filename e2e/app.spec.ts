@@ -145,6 +145,14 @@ function fadedIn(finishNow: boolean) {
   return pending.length === 0;
 }
 
+/** Opens every folded section of the page (Fold.tsx), the ones inside another too. */
+async function unfold(page: Page) {
+  // The (i) bubbles are aria-expanded too, but have a label instead of a text.
+  const closed = page.locator('main button[aria-expanded="false"]:not([aria-label])');
+  for (let n = 0; n < 20 && (await closed.count()) > 0; n++) await closed.first().click();
+  await expect(closed).toHaveCount(0);
+}
+
 /** A fresh load of a page, without waiting for its fade-in (see the news tests). */
 async function reopen(page: Page, path: string) {
   await page.goto(`./#${path}`);
@@ -238,6 +246,18 @@ test.describe("privacy mode", () => {
       await show(page, path);
       const leaks = await readableSecrets(page, goalNames);
       expect(leaks, "readable amounts / goal names in privacy mode").toEqual([]);
+    });
+  }
+
+  for (const path of ["/forecast", "/goals"]) {
+    test(`${path}: the folded sections hide them too, and fit the screen`, async ({ page }) => {
+      const errors = await openSeeded(page, { privacy: true });
+      await show(page, path);
+      await unfold(page);
+      if (path === "/goals") await page.getByRole("button", { name: "Sorrend, díjak, utalások" }).click();
+      expect(await readableSecrets(page, goalNames)).toEqual([]);
+      expect(await sidewaysOverflow(page), "elements wider than the screen").toEqual([]);
+      expect(errors, "console / page errors").toEqual([]);
     });
   }
 });
@@ -520,11 +540,12 @@ test.describe("cash flow page (1Money)", () => {
   test("the forecast suggests the monthly saving from 1Money; nothing changes until it is taken", async ({ page }) => {
     await openSeeded(page);
     await show(page, "/forecast");
+    await unfold(page);
     const hint = page.getByTestId("cashflow-hint");
     // 9 invented months: 600 000 income − 248 000 spending ≈ 352 000 a month
     await expect(hint).toContainText(/352\D000/);
-    await expect(hint).toContainText("9 lezárt hónap alapján");
-    const field = page.locator("main input[inputmode]").first();
+    await expect(hint).toContainText("9 lezárt hónap");
+    const field = page.getByLabel("Havi megtakarítás", { exact: true });
     const before = await field.inputValue();
     expect(before).not.toMatch(/352\D?000/);
     await hint.getByRole("button", { name: "Átveszem" }).click();
@@ -553,10 +574,33 @@ test.describe("cash flow page (1Money)", () => {
   });
 });
 
+test.describe("the forecast's answer", () => {
+  test("one sentence for the chosen date; the target's chance follows the inputs", async ({ page }) => {
+    const errors = await openSeeded(page);
+    await show(page, "/forecast");
+    const answer = page.getByTestId("forecast-answer");
+    await page.getByLabel("Mikor?").fill("2036-10");
+    await expect(answer).toContainText("2036. október, mai pénzben");
+    await expect(answer).not.toContainText("esélye");
+    await page.getByLabel("Célösszeg").fill("500000000");
+    await expect(answer).toContainText(/A 500 M Ft esélye kb\. 0%/);
+    await expect(answer).toContainText(/Fele-fele esélyhez havi .* kellene/);
+    await page.getByLabel("Célösszeg").fill("1000000");
+    await expect(answer).toContainText("esélye kb. 100%");
+    await expect(answer).toContainText("jó úton vagy");
+    // Kept across a reload; the assumptions stay folded away.
+    await show(page, "/forecast");
+    await expect(page.getByLabel("Mikor?")).toHaveValue("2036-10");
+    await expect(page.getByTestId("return-source")).toHaveCount(0);
+    expect(errors, "console / page errors").toEqual([]);
+  });
+});
+
 test.describe("obligations that end (Előrejelzés)", () => {
   test("add one, it is listed with when it frees up, survives a reload, and can be removed", async ({ page }) => {
     await openSeeded(page);
     await show(page, "/forecast");
+    await unfold(page);
     const box = page.getByTestId("obligations");
     await expect(box).toContainText("Lejáró kötelezettségek");
     await box.getByLabel("Kötelezettség neve").fill("Teszt-Lízing");
@@ -571,6 +615,7 @@ test.describe("obligations that end (Előrejelzés)", () => {
 
     await page.reload();
     await page.waitForLoadState("networkidle");
+    await unfold(page);
     await expect(page.getByTestId("obligations").getByTestId("obligation")).toHaveCount(1);
 
     await page.getByTestId("obligations").getByRole("button", { name: "Teszt-Lízing törlése" }).click();
@@ -584,6 +629,7 @@ test.describe("obligations that end (Előrejelzés)", () => {
       localStorage.setItem("pf-forecast-updated", "2026-10-14T08:00:00.000Z");
     });
     await show(page, "/forecast");
+    await unfold(page);
     const box = page.getByTestId("obligations");
     await expect(box.getByTestId("obligation")).toContainText("lejárt");
     await expect(box.getByRole("button", { name: "Kötelezettség hozzáadása" })).toBeDisabled();
@@ -601,6 +647,7 @@ test.describe("obligations that end (Előrejelzés)", () => {
       localStorage.setItem("pf-forecast-updated", "2026-10-14T08:00:00.000Z");
     });
     await show(page, "/forecast");
+    await unfold(page);
     await expect(page.getByTestId("obligation")).toBeVisible();
     expect(await readableSecrets(page, ["Teszt-Lízing", ...savingsGoals().map((g) => g.name)])).toEqual([]);
   });
@@ -779,7 +826,8 @@ test.describe("holdings: one table everywhere, details in a sheet", () => {
         : r.fulfill({ status: 404, body: "" }),
     );
     await show(page, "/forecast");
-    const real = page.getByLabel("Reális (% / év)");
+    await unfold(page);
+    const real = page.getByLabel("Várható hozam (% / év)");
     const source = page.getByTestId("return-source");
 
     // Manual by default: the typed 6 %, and a preview of what the outlook would say.
@@ -804,12 +852,12 @@ test.describe("holdings: one table everywhere, details in a sheet", () => {
 
     // The choice stays across a reload, and so do the derived numbers…
     await page.reload();
-    await expect(page.getByLabel("Reális (% / év)")).toHaveValue(derived);
+    await page.waitForLoadState("networkidle");
+    await unfold(page);
+    await expect(page.getByLabel("Várható hozam (% / év)")).toHaveValue(derived);
     // …and switching back finds the manual numbers untouched.
     await page.getByTestId("return-source").getByRole("button", { name: "Kézi" }).click();
-    await expect(page.getByLabel("Reális (% / év)")).toHaveValue("6");
-    await expect(page.getByLabel("Pesszimista (% / év)")).toHaveValue("3");
-    await expect(page.getByLabel("Optimista (% / év)")).toHaveValue("9");
+    await expect(page.getByLabel("Várható hozam (% / év)")).toHaveValue("6");
   });
 
   test("privacy mode: nothing personal is readable in the sheet", async ({ page }) => {
@@ -1015,6 +1063,7 @@ test.describe("glide-path editor", () => {
     const mode = page.locator("select").filter({ has: page.locator('option[value="target"]') });
     await mode.selectOption("target");
     await page.getByRole("button", { name: /Mentés új verzióként/ }).click();
+    await unfold(page);
     await expect(page.getByText(/ezen kívül rebalansz/).first()).toBeVisible();
     // The band is an area spanning the months ahead (today alone draws none).
     const band = page.locator(".recharts-area-area").first();
@@ -1302,7 +1351,7 @@ test.describe("explanations behind an \"i\"", () => {
     if (info.project.name === "desktop") await tip.hover();
     else await tip.tap();
     await expect(pop).toBeVisible();
-    await expect(pop).toContainText("lezárt hónap átlagos nettó befizetése");
+    await expect(pop).toContainText("10 lehetséges jövőből 8");
     const box = (await pop.boundingBox())!;
     const vw = page.viewportSize()!.width;
     expect(box.x).toBeGreaterThanOrEqual(0);

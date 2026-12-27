@@ -102,18 +102,16 @@ TBSZ-adó: −312 020 Ft
    novemberi keret: 15 278 Ft, ebből teljesítve 0 Ft
 
 ==== /elorejelzes ====
-🔮 <b>Előrejelzés</b> (névleges Ft)
-Havi megtakarítás: 200 000 Ft
-Hozam: 3,0% / 6,0% / 9,0% (pessz. / reális / opt.)
+🔮 <b>Előrejelzés</b> (mai forintban)
+Havi megtakarítás: 200 000 Ft, évente az inflációval nő
+Hozam: 6,0%
 
-+1 év: <b>9 886 935 Ft</b>
-   sáv 9 650 774 Ft – 10 122 925 Ft
-+3 év: <b>16 155 156 Ft</b>
-   sáv 15 295 493 Ft – 17 059 183 Ft
-+5 év: <b>23 325 945 Ft</b>
-   sáv 21 288 952 Ft – 25 552 974 Ft
-+10 év: <b>45 112 534 Ft</b>
-   sáv 37 595 923 Ft – 54 262 992 Ft
++1 év: <b>9,56 M Ft</b>
+   valószínű sáv 8,33 M Ft – 10,91 M Ft
++5 év: <b>20,65 M Ft</b>
+   valószínű sáv 17,20 M Ft – 24,77 M Ft
++10 év: <b>36,09 M Ft</b>
+   valószínű sáv 29,06 M Ft – 46,17 M Ft
 
 ==== /terv ====
 💶 <b>Havi terv – 2026. november</b> (200 000 Ft)

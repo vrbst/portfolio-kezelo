@@ -522,7 +522,7 @@ export function buildAiPortfolioContext(
     const f = extras.forecast;
     lines.push(
       "",
-      `Előrejelzés (az app Előrejelzés oldala, névleges Ft, havi ${huf(f.monthlySavingHuf)} Ft megtakarítással):`,
+      `Előrejelzés (az app Előrejelzés oldala, MAI FORINTBAN, szimuláció a célpálya szerint; a sáv a kimenetelek középső 80%-a; havi ${huf(f.monthlySavingHuf)} Ft megtakarítással):`,
     );
     if (f.returns) lines.push(`- Hozam-feltevés: ${f.returns}`);
     if (f.steps?.length)
@@ -531,7 +531,7 @@ export function buildAiPortfolioContext(
       );
     for (const m of f.milestones)
       lines.push(
-        `- +${m.years} év: reális ${huf(m.real)} Ft (sáv ${huf(m.pess)}–${huf(m.opt)})`,
+        `- +${m.years} év: középérték ${huf(m.real)} Ft (sáv ${huf(m.pess)}–${huf(m.opt)})`,
       );
     if (f.shortfall)
       lines.push(`- FIGYELEM: ${f.shortfall}-ban elfogy a likvid pénz (kötvényeken kívül)`);
@@ -727,10 +727,6 @@ export function buildAiPortfolioContext(
 }
 
 export const SYSTEM = `Magyar pénzügyi asszisztens vagy egy személyes, lakossági portfólió-követő appban. Megkapod a felhasználó portfóliójának számszerű pillanatképét (forintban), és ahol van adat, a megtakarítási céljait, aktív figyelmeztetéseit, közelgő eseményeit (kötvény-lejáratok, kuponok) és a TBSZ-számlái adózási állapotát is. Tömören, magyarul, közérthetően válaszolj. Kizárólag a megadott adatokra támaszkodj — soha ne találj ki számokat, és ha valami nem derül ki az adatokból, mondd ki őszintén. Használd ki a gazdagabb adatokat: ha van cél, értékeld hogy jó úton van-e; ha van figyelmeztetés vagy közelgő lejárat, térj ki rá; a trend és a TBSZ-adómentességi mérföldkövek relevánsak lehetnek. A középtávú célhoz rendelt eszközök (és lejáratuk, kuponjaik) arra a célra vannak félretéve: ne kezeld őket szabadon felhasználható pénzként, és ne javasold máshová tenni őket. Ne adj konkrét vételi/eladási utasítást; ha az állampapír-összevetés csere-jelöltet mutat, ismertesd a számait (díj, megtérülés, többlet) és a kockázatait (változó kamat, eltérő lejárat, a célokhoz rendelt pénz), a döntést hagyd a felhasználóra; inkább összefüggéseket, kockázatokat, koncentrációt és megfontolandó szempontokat emelj ki. Egyszerű szöveget használj: rövid bekezdések vagy "- " kezdetű felsorolás, NE használj markdown fejlécet vagy csillagos kiemelést. A forint/euró összegek a felhasználó valós egyenlegei — kezeld diszkréten.`;
-
-/** Prompt for the forecast page's narrative — reasons over projected numbers. */
-export const FORECAST_PROMPT =
-  "A fenti számok egy előrejelzésből származnak (nem te számoltad). Írj rövid, személyes hangvételű értékelést 4–6 felsorolási pontban: mit mutat a reális pálya, mennyit tesz hozzá a havi megtakarítás vs. a meglévő tőke hozama, mekkora a bizonytalanság a sáv alapján, hogyan hatnak a betervezett kiadások és a rendszeres kivét (ha van), elérhető-e a célösszeg (ha van), és 1–2 gyakorlati megfontolás (pl. érdemes-e emelni a havi félretett összeget). Ha a likvid rész elfogy, ezt emeld ki elsőként. Csak a megadott számokra támaszkodj, ne találj ki újakat. Ne adj konkrét vételi/eladási utasítást.";
 
 // ---- Limits & opt-in switches ---------------------------------------------
 
@@ -1112,27 +1108,4 @@ function friendlyError(Anthropic: AnthropicSdk, e: unknown): Error {
   if (e instanceof Anthropic.APIError)
     return new Error(e.message || `API hiba (${e.status})`);
   return e instanceof Error ? e : new Error(String(e));
-}
-
-/**
- * Single prompt in, full text out (streaming under the hood, no tools). Used
- * by the Forecast page's narrative.
- */
-export async function callClaude(opts: {
-  key: string;
-  context: string;
-  prompt: string;
-  model?: string;
-  maxTokens?: number;
-  signal?: AbortSignal;
-}): Promise<string> {
-  const r = await runClaude({
-    key: opts.key,
-    model: opts.model ?? AI_MODEL,
-    context: opts.context,
-    messages: [{ role: "user", content: opts.prompt }],
-    maxTokens: opts.maxTokens,
-    signal: opts.signal,
-  });
-  return r.note ? `${r.text}\n\n(${r.note})` : r.text;
 }

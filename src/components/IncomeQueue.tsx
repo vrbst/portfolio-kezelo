@@ -150,7 +150,7 @@ export function CouponWarning({
       <p>
         Figyelem: {goals.map((n) => `„${n}”`).join(", ")} a kötvénykuponokat is
         magának foglalja — ha itt kupont osztasz el, az kétszer számolódik. Kupont
-        inkább a lenti „Beérkezett” listából válassz: ott a cél előbb megkapja a
+        inkább a „Beérkezett” listából válassz: ott a cél előbb megkapja a
         részét.
       </p>
       {coupons.length > 0 && (

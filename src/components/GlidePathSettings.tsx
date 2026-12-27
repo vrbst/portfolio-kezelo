@@ -59,6 +59,8 @@ import { Amt, Badge, Card } from "./ui";
 import GlidePathChart from "./GlidePathChart";
 import { BUCKET_COLORS, previewRows, targetFutureRows, type Row } from "./glideChartData";
 import GlidePathEditor from "./GlidePathEditor";
+import Fold from "./Fold";
+import { BandTodo, WeightSimulation } from "./RebalancePanel";
 import PrivateText from "./PrivateText";
 
 const pct = (v: number) =>
@@ -99,6 +101,45 @@ function BandBar({ b, color }: { b: BucketState; color: string }) {
         style={{ left: w(b.target) }}
         title={`Pályacél: ${pct(b.target)}`}
       />
+    </div>
+  );
+}
+
+/**
+ * The weights in one bar: what each group is worth now, with a tick where the
+ * border between two groups will be at the final weights.
+ */
+function WeightBar({ buckets, colorOf, arrival }: { buckets: BucketState[]; colorOf: (id: string) => string; arrival?: string }) {
+  const sum = buckets.reduce((s, b) => s + b.bucket.finalWeight, 0) || 1;
+  const borders = buckets.slice(0, -1).map((_, i) => buckets.slice(0, i + 1).reduce((s, b) => s + b.bucket.finalWeight, 0) / sum);
+  const whole = (v: number) => `${Math.round(v * 100)}%`;
+  return (
+    <div data-testid="weight-bar">
+      <div className="relative">
+        <div className="flex h-4 overflow-hidden rounded-full bg-[var(--color-surface-2)]">
+          {buckets.map((b) => (
+            <div key={b.bucket.id} style={{ width: `${b.weight * 100}%`, background: colorOf(b.bucket.id) }} />
+          ))}
+        </div>
+        {borders.map((x, i) => (
+          <div
+            key={i}
+            className="absolute -inset-y-1 w-0.5 rounded bg-[var(--color-text)]"
+            style={{ left: `${x * 100}%` }}
+            title={`Cél: ${whole(x)}`}
+          />
+        ))}
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1 text-sm tabular-nums">
+        {buckets.map((b) => (
+          <span key={b.bucket.id} className="flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-full" style={{ background: colorOf(b.bucket.id) }} />
+            {b.bucket.name} <strong>{whole(b.weight)}</strong>
+            <span className="text-[var(--color-muted)]">→ cél {whole(b.bucket.finalWeight / sum)}</span>
+          </span>
+        ))}
+        {arrival && <span className="ml-auto text-xs text-[var(--color-muted)]">határidő: {monthOf(arrival)}</span>}
+      </div>
     </div>
   );
 }
@@ -232,9 +273,10 @@ function InflowSummary({
 }
 
 /**
- * Glide-path card on the Goals page: per-bucket status against today's path
- * target and band, the weight history chart, the saved versions, and the
- * editor. Suggestions (what to buy/sell) live in the Teendők panel.
+ * "Arány" card on the Goals page: the weights against the final ones and
+ * whether there is anything to do. The bands, the projection, the chart and
+ * the simulation are folded under "Részletek"; versions and the editor open
+ * from the header.
  */
 export default function GlidePathSettings() {
   const versions = useGlideVersions();
@@ -438,7 +480,7 @@ export default function GlidePathSettings() {
       <div className="mb-1 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Route className="h-5 w-5 text-[var(--color-brand)]" />
-          <h2 className="text-lg font-semibold">Célpálya</h2>
+          <h2 className="text-lg font-semibold">Arány</h2>
         </div>
         {!editing && (
           <div className="flex items-center gap-1">
@@ -490,8 +532,11 @@ export default function GlidePathSettings() {
           </button>
         </div>
       ) : (
-        <div>
-          <div className="mt-2 space-y-3">
+        <div className="mt-3 space-y-4">
+          {state && <WeightBar buckets={state.buckets} colorOf={colorOf} arrival={inflows ? inflowEnd : pathEnd} />}
+          <BandTodo />
+          <Fold title="Részletek" hint={unassigned.length > 0 ? `${unassigned.length} papír nincs csoportban` : undefined}>
+          <div className="space-y-3">
             {state?.buckets.map((b) => (
               <div key={b.bucket.id}>
                 <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
@@ -642,6 +687,11 @@ export default function GlidePathSettings() {
               )}
             </div>
           )}
+          <div className="mt-4 border-t border-[var(--color-border)] pt-3">
+            <h3 className="mb-2 text-sm font-medium">Mi lenne, ha egy csoport esne vagy emelkedne?</h3>
+            <WeightSimulation />
+          </div>
+          </Fold>
         </div>
       )}
 

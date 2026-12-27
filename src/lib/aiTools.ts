@@ -19,6 +19,7 @@ import type { HistoryFile } from "./prices";
 import type { Cashflow } from "./bonds";
 import {
   forecastMilestones,
+  nominalSavingGrowth,
   projectFromSettings,
   type PlannedExpense,
   type ForecastAssumptions,
@@ -113,7 +114,7 @@ const runForecast: ClientTool = {
   def: {
     name: "run_forecast",
     description:
-      "Runs the app's wealth projection (the same engine as the Forecast page) with optional what-if changes. Use it for any question about future wealth, e.g. saving more per month, a different return, a one-off expense. Omitted (null) fields keep the user's saved settings. Returns yearly milestones (pessimistic / realistic / optimistic, contributed capital) in nominal HUF and the month the liquid money would run out, if ever.",
+      "Runs the app's wealth projection (the same engine as the Forecast page) with optional what-if changes. Use it for any question about future wealth, e.g. saving more per month, a different return, a one-off expense. Omitted (null) fields keep the user's saved settings. Every amount is in TODAY'S forint. Returns yearly milestones (pessimistic / realistic / optimistic = the 10th / 50th / 90th percentile of the simulated paths, contributed capital) and the month the liquid money would run out, if ever.",
     strict: true,
     input_schema: {
       type: "object",
@@ -122,9 +123,12 @@ const runForecast: ClientTool = {
         realistic_return_pct: {
           ...nullable({ type: "number" }),
           description:
-            "Annual realistic return in percent; pessimistic/optimistic shift by the same amount.",
+            "Expected yearly return of the growth assets in percent (compound).",
         },
-        saving_growth_pct: nullable({ type: "number" }),
+        saving_growth_pct: {
+          ...nullable({ type: "number" }),
+          description: "Yearly raise of the monthly saving ABOVE inflation, in percent (0 = it only keeps its buying power).",
+        },
         years: nullable({ type: "integer" }),
         one_off_expense: nullable({
           type: "object",
@@ -157,15 +161,15 @@ const runForecast: ClientTool = {
     return `Előrejelzés${parts.length ? ` (${parts.join(", ")})` : ""}`;
   },
   run: (i, env) => {
-    const base = projectFromSettings(
+    const { assumptions: base, settings: baseSettings } = projectFromSettings(
       env.summary,
       env.transactions,
       env.fx,
       env.goalExpenses,
-      {},
+      { months: 1 }, // only the inputs are needed here
       new Date(),
       env.outlook,
-    ).assumptions;
+    );
     const over: Partial<ForecastAssumptions> = {};
     const m = num(i.monthly_saving_huf);
     if (m != null) over.monthlySavingHuf = Math.max(0, m);
@@ -179,7 +183,7 @@ const runForecast: ClientTool = {
       };
     }
     const g = num(i.saving_growth_pct);
-    if (g != null) over.savingGrowth = g / 100;
+    if (g != null) over.savingGrowth = nominalSavingGrowth(g / 100, baseSettings.inflationPct);
     const y = int(i.years, 1, 40);
     if (y != null) over.months = y * 12;
     const extra: PlannedExpense[] = [...env.goalExpenses];
@@ -202,12 +206,9 @@ const runForecast: ClientTool = {
         // "manual" unless the forecast is set to the Kilátások (then: where the returns come from)
         return_source: estimate && settings.returnSource === "outlook" && estimate.usable ? "outlook" : "manual",
         monthly_saving_huf: round(assumptions.monthlySavingHuf),
-        returns_pct: {
-          pess: +(assumptions.annualReturn.pess * 100).toFixed(2),
-          real: +(assumptions.annualReturn.real * 100).toFixed(2),
-          opt: +(assumptions.annualReturn.opt * 100).toFixed(2),
-        },
-        saving_growth_pct: +((assumptions.savingGrowth ?? 0) * 100).toFixed(2),
+        returns_pct: { real: +(assumptions.annualReturn.real * 100).toFixed(2) },
+        inflation_pct: +(settings.inflationPct * 100).toFixed(2),
+        saving_growth_above_inflation_pct: g ?? +(settings.savingGrowth * 100).toFixed(2),
         years: assumptions.months / 12,
       },
       start_value_huf: round(result.startValueHuf),

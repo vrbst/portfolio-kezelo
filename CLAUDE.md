@@ -28,6 +28,11 @@
   diffet, `npm run test:update`, és a commit üzenetében írd le, mi és miért
   változott. Nem szándékos diff = hiba.
 
+## Előrejelzés
+- Egyetlen számítás van: `projectFromSettings` (`src/lib/forecast.ts`), mindig **mai forintban**, a célpályát követve (`forecastPlan.ts`: a lejáró kötvény a
+  kötvény-csoportba megy, nem részvénybe). Az oldal, a bot és az AI-kontextus is ezt hívja; második módot vagy nominális nézetet ne vezess be.
+- A `savingGrowth` az infláció FELETTI emelés. A véletlen sorozat futásonként van magozva, így az eredmény nem függ a horizonttól.
+
 ## Adatvédelmi mód
 - Minden személyes Ft/EUR összeg `.amt` (vagy `<Amt>`), minden célnév `.priv`
   (vagy `<PrivateText>`); generált mondatban `<PrivateText text=… amounts />`.

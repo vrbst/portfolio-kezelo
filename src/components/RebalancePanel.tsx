@@ -1,6 +1,5 @@
-import InfoTip from "./InfoTip";
 import { useMemo, useState } from "react";
-import { ListChecks, BellPlus, FlaskConical } from "lucide-react";
+import { BellPlus } from "lucide-react";
 import {
   usePortfolio,
   useGlideVersions,
@@ -12,8 +11,7 @@ import {
   useValuedInstruments,
 } from "../lib/store";
 import IncomeQueue, { CouponWarning } from "./IncomeQueue";
-import MonthlyPlanPanel from "./MonthlyPlanPanel";
-import { isInflowMode, isTargetMode, latestConfig, type GlideConfig } from "../lib/glidePath";
+import { latestConfig, type GlideConfig } from "../lib/glidePath";
 import type { AccountContext } from "../lib/accountRules";
 import {
   allocationState,
@@ -33,7 +31,7 @@ import {
   type Suggestion,
 } from "../lib/rebalance";
 import { formatMoney } from "../lib/format";
-import { AmountInput, Amt, Badge, Card } from "./ui";
+import { AmountInput, Amt, Badge } from "./ui";
 import { PctInput } from "./GlidePathEditor";
 
 const pct = (v: number) =>
@@ -240,163 +238,108 @@ function useNamed(state: AllocationState | null): AllocationState | null {
   }, [state, instruments]);
 }
 
-/**
- * "Teendők": what to do now, along the glide path.
- *  1. Incoming money (monthly saving, coupon, dividend, deposit) — routed to the
- *     buckets furthest below their path (the primary tool);
- *  2. the band rule — only for buckets outside their band;
- *  3. a what-if simulation: shock a bucket by ±X%.
- * Any plan can be saved as a planned transaction (reminder); the app never
- * executes anything — the real trade comes in through the statement import.
- */
-export default function RebalancePanel() {
+/** The glide path in force with today's state and the shared inputs of its plans. */
+function useGlide() {
   const versions = useGlideVersions();
   const cfg = latestConfig(versions);
   const state = useNamed(useGlideState(versions));
-  const today = useToday();
-
-  // Extra money only (a dividend, an extra deposit): the monthly saving is
-  // split by the Havi terv above — defaulting to it here would route the
-  // glide path's share twice. Coupons go through the "Beérkezett" list.
-  const { couponGoals } = useMonthlyBudget();
-  const income = useIncomeQueue();
-  const [pickedIncome, setPickedIncome] = useState<string | null>(null);
-  const [amountRaw, setAmountRaw] = useState<string | null>(null);
-  const amount = amountRaw != null ? Number(amountRaw) || 0 : 0;
-
+  const accounts = useAccountContext();
   // Free cash = cash balances outside every bucket (the source of new money).
   const freeCash = useMemo(() => (state ? freeCashHuf(state) : 0), [state]);
-  const [useCash, setUseCash] = useState(true);
-  const [shocks, setShocks] = useState<Record<string, number | undefined>>({});
-  const accounts = useAccountContext();
+  return { cfg, state, accounts, freeCash };
+}
 
-  // Extra money arrives from outside: each buy goes to its account for new
-  // buys (none into an account that takes no deposits).
-  const flowPlan = useMemo(() => {
+/** Coupons, dividends and redemptions waiting to be split; nothing while there are none. */
+export function ArrivedMoney() {
+  const income = useIncomeQueue();
+  if (income.allocations.length === 0) return null;
+  return <IncomeQueue allocations={income.allocations} since={income.since} />;
+}
+
+/**
+ * Extra money typed in by hand (a bonus, a one-off deposit), split along the
+ * glide path. The monthly saving has its own plan and the coupons their own
+ * list: entered here too they would be spent twice.
+ */
+export function ExtraMoney() {
+  const { cfg, state, accounts } = useGlide();
+  const today = useToday();
+  const { couponGoals } = useMonthlyBudget();
+  const [amountRaw, setAmountRaw] = useState("");
+  const amount = Number(amountRaw) || 0;
+  // Each buy goes to its account for new buys (none into one that takes no deposits).
+  const plan = useMemo(() => {
     if (!cfg || !state) return null;
-    const p = planCashflow(cfg, state, amount, incomingBuyOptions(accounts));
-    return { ...placeIncoming(p, accounts), flow: p.flow };
+    return placeIncoming(planCashflow(cfg, state, amount, incomingBuyOptions(accounts)), accounts);
   }, [cfg, state, amount, accounts]);
-  const bandPlan = useMemo(
+  if (!plan) return <p className="text-sm text-[var(--color-muted)]">Előbb állíts be célpályát az Arány kártyán.</p>;
+  return (
+    <div>
+      <div className="mb-3 flex items-center gap-2 text-sm">
+        <AmountInput
+          aria-label="Extra pénz"
+          value={amountRaw}
+          onValueChange={setAmountRaw}
+          placeholder="Összeg"
+          className="w-36 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1.5 text-right tabular-nums"
+        />
+        <span className="text-[var(--color-muted)]">Ft (bónusz, egyszeri befizetés)</span>
+      </div>
+      {amount > 0 && (
+        <>
+          <CouponWarning goals={couponGoals} allocations={[]} onPick={() => setAmountRaw("")} />
+          <SuggestionList plan={plan} empty="Ehhez az összeghez nincs javaslat." />
+          <SaveAsReminder plan={plan} title={`Célpálya – ${formatMoney(amount)} elosztása (${today})`} />
+        </>
+      )}
+    </div>
+  );
+}
+
+/** What to do about the weights: one line when all is well, else the steps back into the band. */
+export function BandTodo() {
+  const { cfg, state, accounts, freeCash } = useGlide();
+  const today = useToday();
+  const [useCash, setUseCash] = useState(true);
+  const plan = useMemo(
     () => (cfg && state ? bandRule(cfg, state, useCash ? freeCash : 0, accounts) : null),
     [cfg, state, useCash, freeCash, accounts],
   );
-  const sim = useMemo(
-    () => simulate(cfg, state, shocks, useCash ? freeCash : 0, accounts),
-    [cfg, state, shocks, useCash, freeCash, accounts],
-  );
-
-  if (!cfg || !state || !flowPlan || !bandPlan) return null;
-  const flow = flowPlan.flow;
-  const todayTarget = new Map(state.buckets.map((b) => [b.bucket.id, b.target]));
-  const flowNote = (s: Suggestion) => {
-    const today = todayTarget.get(s.bucketId);
-    if (today == null) return null;
-    const ahead = flow.weights.get(s.bucketId);
-    const label = isTargetMode(cfg) ? "szükséges ma" : "pályacél";
-    return flow.ahead && ahead != null
-      ? `${isTargetMode(cfg) ? label : `mai ${label}`} ${pct(today)}, célpont ${pct(ahead)}`
-      : `${label} ${pct(today)}`;
-  };
-  const outOfBand = state.buckets.filter((b) => b.status === "below" || b.status === "above");
-
+  if (!cfg || !state || !plan) return null;
+  const out = state.buckets.filter((b) => b.status === "below" || b.status === "above");
+  if (out.length === 0)
+    return (
+      <p className="text-sm">
+        <span className="font-medium text-[var(--color-positive)]">Rendben, nincs teendő.</span>{" "}
+        <span className="text-[var(--color-muted)]">A havi pénz viszi a cél felé.</span>
+      </p>
+    );
   return (
-    <Card className="p-5">
-      <div className="mb-3 flex items-center gap-2">
-        <ListChecks className="h-5 w-5 text-[var(--color-brand)]" />
-        <h2 className="text-lg font-semibold">Teendők</h2>
-        <InfoTip>
-          Javaslatok a célpálya alapján, az app semmit nem hajt végre. A
-          rögzített terv teendőként jelenik meg; a valódi tranzakció a szokásos
-          importtal kerül be.
-        </InfoTip>
-      </div>
+    <div>
+      <p className="mb-2 text-sm font-medium text-[var(--color-warning)]">
+        {out.map((b) => `${b.bucket.name}: ${STATUS_LABEL[b.status]}`).join(", ")} — ezt érdemes tenni:
+      </p>
+      <SuggestionList plan={plan} empty="Nincs javasolt lépés." />
+      {freeCash >= cfg.minTradeHuf && (
+        <label className="mt-2 flex items-center gap-2 text-xs">
+          <input type="checkbox" checked={useCash} onChange={(e) => setUseCash(e.target.checked)} />
+          A szabad készpénz (<Amt>{formatMoney(freeCash)}</Amt>) is felhasználható
+        </label>
+      )}
+      <PlanSummaryBox plan={plan} />
+      <SaveAsReminder plan={plan} title={`Célpálya – sávkorrekció (${today})`} />
+    </div>
+  );
+}
 
-      <MonthlyPlanPanel />
-
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <section>
-          <h3 className="mb-2 flex items-center gap-1.5 text-sm font-semibold">
-            1. Bejövő pénz elosztása
-            <InfoTip>
-              Elsődleges eszköz: a pénz a pályához képest leginkább alulsúlyozott
-              csoportokba megy, eladás nélkül. Itt az extra pénzt (osztalék,
-              rendkívüli befizetés) oszthatod el. A havi megtakarítást a Havi
-              terv, a hónap végi maradékot az alatta lévő „Maradt pénz a
-              hónapból?” mező (ott előbb a célok kapnak), a kuponokat a
-              „Beérkezett” lista osztja el.
-            </InfoTip>
-          </h3>
-          <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
-            <AmountInput
-              value={String(amount)}
-              onValueChange={(raw) => setAmountRaw(raw)}
-              className="w-36 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1.5 text-right tabular-nums"
-            />
-            <span className="text-[var(--color-muted)]">Ft</span>
-            {amountRaw != null && (
-              <button className="text-xs text-[var(--color-muted)] underline" onClick={() => setAmountRaw(null)}>
-                törlés
-              </button>
-            )}
-          </div>
-          {amountRaw != null && (
-            <CouponWarning
-              goals={couponGoals}
-              allocations={income.allocations}
-              onPick={(id) => {
-                setAmountRaw(null);
-                setPickedIncome(id);
-              }}
-            />
-          )}
-          <p className="mb-2 flex items-center gap-1.5 text-xs text-[var(--color-muted)]">
-            Célpont: {flow.label}
-            {(isInflowMode(cfg) || isTargetMode(cfg) || flow.ahead) && (
-              <InfoTip>
-                {isTargetMode(cfg)
-                  ? "Célelérés: a pénz a végső arány felé megy; a sáv a mai szükséges arány ± sáv (ezzel az aránnyal a befizetés és a tervezési hozam a határidőre pont a célba visz). Ha a tényleges arány kilép belőle, rebalansz."
-                  : isInflowMode(cfg)
-                  ? "A pálya a befizetésekből számolt: minden pénz a végső arány felé megy; a sáv a pályához mér."
-                  : "Előretekintés: a sáv és az állapot továbbra is a mai pályacélhoz mér."}
-              </InfoTip>
-            )}
-          </p>
-          <SuggestionList plan={flowPlan} targetNote={flowNote} empty="Adj meg egy összeget (havi megtakarítás, kupon, osztalék, befizetés)." />
-          <SaveAsReminder plan={flowPlan} title={`Célpálya – ${formatMoney(amount)} elosztása (${today})`} />
-          <IncomeQueue allocations={income.allocations} since={income.since} highlightId={pickedIncome} />
-        </section>
-
-        <section>
-          <h3 className="mb-2 flex items-center gap-1.5 text-sm font-semibold">
-            2. Sávon kívüli csoportok
-            <InfoTip>
-              Másodlagos eszköz, csak ha egy csoport kilépett a sávjából. A
-              kezelés (a pályacélig, a sávhatárig vagy kereskedés nélkül)
-              csoportonként állítható; a cél lépésenként egy: {flow.label}, a mai
-              sávba szorítva.
-            </InfoTip>
-          </h3>
-          {outOfBand.length > 0 && freeCash >= cfg.minTradeHuf && (
-            <label className="mb-2 flex items-center gap-2 text-xs">
-              <input type="checkbox" checked={useCash} onChange={(e) => setUseCash(e.target.checked)} />
-              A csoporton kívüli szabad készpénz (<Amt>{formatMoney(freeCash)}</Amt>) is felhasználható
-            </label>
-          )}
-          <SuggestionList plan={bandPlan} empty="Minden csoport a sávján belül — nincs teendő." />
-          <PlanSummaryBox plan={bandPlan} />
-          <SaveAsReminder plan={bandPlan} title={`Célpálya – sávkorrekció (${today})`} />
-        </section>
-      </div>
-
-      <section className="mt-6 border-t border-[var(--color-border)] pt-4">
-        <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold">
-          <FlaskConical className="h-4 w-4" /> 3. Szimuláció: mi lenne, ha…
-          <InfoTip>
-            Add meg, hány százalékot esne (negatív) vagy emelkedne egy csoport.
-            A készpénz és a csoporton kívüli tételek nem változnak.
-          </InfoTip>
-        </h3>
+/** What-if: shock a bucket by ±X% and see the weights and the steps it would need. */
+export function WeightSimulation() {
+  const { cfg, state, accounts, freeCash } = useGlide();
+  const [shocks, setShocks] = useState<Record<string, number | undefined>>({});
+  const sim = useMemo(() => simulate(cfg, state, shocks, freeCash, accounts), [cfg, state, shocks, freeCash, accounts]);
+  if (!cfg || !state) return null;
+  return (
+    <div>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[480px] text-sm">
             <thead>
@@ -447,8 +390,7 @@ export default function RebalancePanel() {
             <PlanSummaryBox plan={sim.plan} />
           </div>
         )}
-      </section>
-    </Card>
+    </div>
   );
 }
 

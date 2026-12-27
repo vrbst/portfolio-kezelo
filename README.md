@@ -43,10 +43,12 @@ letisztult, modern felületen mutatja a teljes portfóliót: TBSZ-számlák (tö
   realizált eredmény és kamat évenként, TER-költség.
 - **Naptár** – befektetési mozgások és várható kifizetések (kupon, lejárat,
   TBSZ-mérföldkövek) az egész évre.
-- **Előrejelzés** – a meglévő vagyon, a kötvényhozamok és a havi megtakarítás
-  alapján vetített pálya pesszimista/reális/optimista sávval, betervezett
-  kiadásokkal.
-- **Célok** – célpálya (saját eszközcsoportok, amelyek célsúlya egy pálya
+- **Előrejelzés** – mennyi lesz a megadott hónapra, **mai pénzben**: középső
+  érték, valószínű sáv (10 jövőből 8), a célösszeg esélye és az ahhoz kellő havi
+  megtakarítás. A számítás követi a célpályát (a lejáró kötvény kötvénybe megy).
+- **Célok** – három kártya: *E havi teendő* (hová menjen a havi és a beérkezett
+  pénz), *Arány* (a súlyok a végcélhoz képest, és van-e teendő), *Középtávú
+  célok*. Mögötte: célpálya (saját eszközcsoportok, amelyek célsúlya egy pálya
   mentén mozog, sávval; verziózott beállítások, idősoros grafikon), Teendők
   panel (hová menjen a bejövő pénz, sávkorrekció költséggel és minimális
   tranzakciómérettel, „mi lenne, ha” szimuláció — az app semmit nem hajt

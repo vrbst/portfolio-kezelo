@@ -1,8 +1,7 @@
-import InfoTip from "./InfoTip";
 import { useState } from "react";
-import { Target, Trash2, Plus, CheckCircle2, X } from "lucide-react";
+import { Trash2, Plus, CheckCircle2, X } from "lucide-react";
 import { usePortfolio, useGoalProgress } from "../lib/store";
-import { Card, Badge, AmountInput, Celebrate } from "./ui";
+import { Badge, AmountInput, Celebrate } from "./ui";
 import { formatMoney } from "../lib/format";
 import { instrumentTypeLabel } from "../lib/labels";
 import { PERIOD_LABEL, type GoalPeriod } from "../lib/goals";
@@ -13,7 +12,7 @@ const PERIODS: GoalPeriod[] = [1, 3, 6, 12];
 /**
  * Fixed recurring (DCA) savings goals: "invest X into instrument/category Y
  * every period". Progress is derived from the buy transactions; an unmet goal
- * becomes an alert. Lives on the Goals page.
+ * becomes an alert. Folded inside the "E havi teendő" card, which buys them.
  */
 export default function GoalsSettings() {
   const instruments = usePortfolio((s) => s.instruments);
@@ -66,18 +65,7 @@ export default function GoalsSettings() {
     "rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm";
 
   return (
-    <Card className="p-6">
-      <div className="mb-4 flex items-center gap-2">
-        <Target className="h-5 w-5 text-[var(--color-brand)]" />
-        <h2 className="text-lg font-semibold">Megtakarítási célok</h2>
-        <InfoTip>
-          Rendszeres (DCA) cél egy konkrét eszközre vagy egy egész kategóriára
-          (pl. „DKJ – összes", így nem kell minden új sorozatot külön
-          kijelölni). Az app figyelmeztet, ha az adott időszakban még nincs
-          meg. A hónap utolsó munkanapi vétele már a következő időszakba számít.
-        </InfoTip>
-      </div>
-
+    <div>
       {progress.length > 0 && (
         <div className="mb-5 grid grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-3">
           {progress.map((p) => {
@@ -153,7 +141,7 @@ export default function GoalsSettings() {
         </p>
       ) : !adding ? (
         <button className="btn-ghost text-sm" onClick={() => setAdding(true)}>
-          <Plus className="h-4 w-4" /> Új cél
+          <Plus className="h-4 w-4" /> Új rendszeres vétel
         </button>
       ) : (
         <div className="flex flex-wrap items-end gap-2">
@@ -226,6 +214,6 @@ export default function GoalsSettings() {
           </button>
         </div>
       )}
-    </Card>
+    </div>
   );
 }

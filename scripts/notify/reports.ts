@@ -9,19 +9,16 @@ import {
   type ValuePoint,
 } from "../../src/lib/portfolio";
 import {
-  detectRecurringSavings,
+  forecastHorizon,
   forecastMilestones,
   loadForecastSettings,
   loadForecastSnapshots,
   usableForecastSnapshots,
   outOfBand,
   monthlyBudgetHuf,
-  obligationSteps,
-  projectForecast,
-  storedRefillExpenses,
-  type PlannedExpense,
+  probAtLeast,
+  projectFromSettings,
 } from "../../src/lib/forecast";
-import { effectiveForecastSettings, estimateFromSettings } from "../../src/lib/outlookReturns";
 import {
   bandBaseNote,
   bandRule,
@@ -66,7 +63,7 @@ import {
   type LeftoverNeeds,
 } from "../../src/lib/leftover";
 import { effectiveMonthLabel } from "../../src/lib/goals";
-import { loadActiveSavingsGoals } from "../../src/lib/savings";
+import { loadActiveSavingsGoals, savingsGoalExpenses } from "../../src/lib/savings";
 import { portfolioLiquidation } from "../../src/lib/liquidation";
 import { leftoverOffer, loadCashflow } from "../../src/lib/cashflow";
 import type { Context } from "./data";
@@ -398,69 +395,46 @@ export function refillLines(ctx: Context, p: RefillProgress): string[] {
   return out;
 }
 
-/** Same projection the Forecast page runs (settings + goals as expenses). */
+/** The Forecast page's projection, looking at least 10 years ahead. */
 export function forecastFor(ctx: Context) {
-  const stored = loadForecastSettings();
-  // "Kilátások alapján": the returns the page would run with (never saved back).
-  const estimate =
-    stored.returnSource === "outlook" ? estimateFromSettings(stored, ctx.summary, ctx.outlook, ctx.at) : null;
-  const settings = effectiveForecastSettings(stored, estimate);
-  const detected = detectRecurringSavings(ctx.transactions, ctx.fx, ctx.at);
-  const monthly = settings.monthlySavingOverride ?? detected.monthlyHuf;
-  const goalExpenses: PlannedExpense[] = loadActiveSavingsGoals()
-    .filter((g) => /^\d{4}-\d{2}-\d{2}/.test(g.targetDate) && g.targetHuf > 0)
-    .map((g) => ({
-      id: `goal:${g.id}`,
-      date: g.targetDate,
-      amountHuf: g.targetHuf,
-      note: g.name,
-    }));
-  const result = projectForecast(
+  const months = Math.max(forecastHorizon(loadForecastSettings(), ctx.at), 120);
+  const { settings, assumptions, result, estimate } = projectFromSettings(
     ctx.summary,
-    {
-      annualReturn: settings.annualReturn,
-      monthlySavingHuf: monthly,
-      savingGrowth: settings.savingGrowth,
-      savingSteps: obligationSteps(settings.obligations, ctx.at),
-      reinvestTarget: settings.reinvestTarget,
-      reinvestBondRate: settings.reinvestBondRate,
-      months: Math.max(settings.months, 120),
-      withdrawal: settings.withdrawal,
-      withdrawalIndex: settings.inflationPct,
-    },
-    // The refill withdrawals still ahead, like the Forecast page.
-    [...settings.expenses, ...goalExpenses, ...storedRefillExpenses(ctx.summary, ctx.transactions)],
+    ctx.transactions,
+    ctx.fx,
+    savingsGoalExpenses(loadActiveSavingsGoals(), ctx.savings),
+    { months },
     ctx.at,
+    ctx.outlook,
   );
-  return { settings, monthly, result, estimate };
+  return { settings, monthly: assumptions.monthlySavingHuf, result, estimate };
 }
 
 export function forecastText(ctx: Context): string {
   const { settings, monthly, result, estimate } = forecastFor(ctx);
-  const r = settings.annualReturn;
   const source = !estimate
     ? ""
     : estimate.usable
       ? ` – a Kilátások alapján, ${Math.round(estimate.coveredShare * 100)}%-os fedettséggel`
       : " – kézi érték (a Kilátások most nem elérhetők)";
   const lines = [
-    "🔮 <b>Előrejelzés</b> (névleges Ft)",
-    `Havi megtakarítás: ${ft(monthly)}${settings.savingGrowth ? `, évente +${rate(settings.savingGrowth)}` : ""}`,
-    `Hozam: ${rate(r.pess)} / ${rate(r.real)} / ${rate(r.opt)} (pessz. / reális / opt.)${source}`,
+    "🔮 <b>Előrejelzés</b> (mai forintban)",
+    `Havi megtakarítás: ${ft(monthly)}, évente az inflációval nő`,
+    `Hozam: ${rate(settings.annualReturn.real)}${source}`,
     "",
   ];
-  for (const m of forecastMilestones(result).filter((m) =>
-    [1, 3, 5, 10, 20].includes(m.years),
-  ))
-    lines.push(
-      `+${m.years} év: <b>${ft(m.point.real)}</b>\n   sáv ${ft(m.point.pess)} – ${ft(m.point.opt)}`,
-    );
+  const idx = settings.targetMonth ? forecastHorizon(settings, ctx.at) : 0;
+  const at = idx > 0 ? result.points[idx] : undefined;
+  if (at) {
+    lines.push(`${monthLabel(at.month)}: <b>${mft(at.real)}</b>\n   valószínű sáv ${mft(at.pess)} – ${mft(at.opt)}`);
+    const chance = settings.targetHuf ? probAtLeast(result, idx, settings.targetHuf) : null;
+    if (chance != null) lines.push(`   ${mft(settings.targetHuf!)} esélye kb. ${Math.round(chance * 100)}%`);
+    lines.push("");
+  }
+  for (const m of forecastMilestones(result).filter((m) => [1, 5, 10, 20].includes(m.years)))
+    lines.push(`+${m.years} év: <b>${mft(m.point.real)}</b>\n   valószínű sáv ${mft(m.point.pess)} – ${mft(m.point.opt)}`);
   const short = result.shortfall.real ?? result.shortfall.pess;
-  if (short)
-    lines.push(
-      "",
-      `⚠️ ${monthLabel(short)}-ban elfogy a likvid pénz (kötvényeken kívül).`,
-    );
+  if (short) lines.push("", `⚠️ ${monthLabel(short)}-ban elfogyhat a likvid pénz (kötvényeken kívül).`);
   return lines.join("\n");
 }
 

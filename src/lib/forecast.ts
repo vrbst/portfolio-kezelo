@@ -12,9 +12,15 @@ import {
   estimateFromSettings,
   type OutlookReturnEstimate,
 } from "./outlookReturns";
+import { planFromGlide, type ForecastPlan } from "./forecastPlan";
+import { latestConfig, loadGlideVersions } from "./glidePath";
 
 // ---------------------------------------------------------------------------
-// Forecast engine — a transparent, deterministic projection of net worth.
+// Forecast engine — a transparent projection of net worth.
+//
+// What everyone shows (Forecast page, bot, AI) is `projectFromSettings`: the
+// Monte Carlo fan in TODAY'S forint. `projectForecast` is the same cashflow
+// model with a fixed return, used by the tests as the hand-checkable case.
 //
 // Three legs, simulated month by month:
 //   • growth pot  — ETF/equity/fund + cash-in-securities, compounded at an
@@ -27,6 +33,8 @@ import {
 //     when paid; at maturity the face value is credited to the target pot.
 //   • side pot    — proceeds when they are not routed into growth: rolled into
 //     new bonds at a fixed rate, or kept as idle cash.
+// With a glide path (`plan`, see forecastPlan.ts) the path decides: new money
+// goes towards its final weights, and "reinvest" bonds roll into the side pot.
 //
 // Planned, dated expenses and an optional recurring withdrawal phase are
 // subtracted when they fall due (side pot first, then growth). When that
@@ -294,6 +302,8 @@ export interface ForecastAssumptions {
   withdrawal?: WithdrawalPlan;
   /** Yearly indexation of the withdrawal (fraction, usually inflation). */
   withdrawalIndex?: number;
+  /** The glide path's rule for new and maturing money; replaces `reinvestTarget`. */
+  plan?: ForecastPlan;
 }
 
 export interface ForecastPoint {
@@ -362,6 +372,7 @@ export interface ForecastResult {
 }
 
 interface BondLeg {
+  key: string;
   carry0: number;
   maturityMs: number;
   face: number;
@@ -416,6 +427,7 @@ function bondLegs(summary: PortfolioSummary, nowMs: number, sales: PlannedSale[]
         soldShare += share;
         const saleMs = Math.max(parseDayMs(s.day), nowMs + 1);
         legs.push({
+          key: inst.key,
           carry0: carry * share,
           maturityMs: saleMs,
           face: carry * share,
@@ -427,6 +439,7 @@ function bondLegs(summary: PortfolioSummary, nowMs: number, sales: PlannedSale[]
         ? quantityAfterSales(inst.key, acc.account?.id ?? "", face, toLocalDay(matMs), sales)
         : face;
       legs.push({
+        key: inst.key,
         carry0: carry * (1 - soldShare),
         maturityMs: matMs,
         face: redemptionHuf(bond, keptFace),
@@ -452,6 +465,8 @@ interface ProjectionPrep {
   bondValue: number[];
   /** Month i → coupons + matured face paid in that month. */
   bondIncome: number[];
+  /** Month i → matured face rolled straight into a new bond (plan.rollKeys). */
+  bondRoll: number[];
   /** Month i → planned expenses due that month. */
   expense: number[];
   /** Month i → coupons spent on savings goals (left out of bondIncome). */
@@ -504,6 +519,8 @@ function prepareProjection(
 
   const bondValue = zeros();
   const bondIncome = zeros();
+  const bondRoll = zeros();
+  const rolls = new Set(a.plan?.rollKeys ?? []);
   const events: ForecastEvent[] = [];
   const maturityByMonth = new Map<number, number>();
   let couponHuf = 0;
@@ -556,7 +573,7 @@ function prepareProjection(
       Number.isFinite(leg.maturityMs) && leg.maturityMs > nowDayMs;
     const matIdx = matures ? index.get(monthKey(leg.maturityMs)) : undefined;
     if (matIdx != null && !leg.leaves) {
-      bondIncome[matIdx] += leg.face;
+      (rolls.has(leg.key) ? bondRoll : bondIncome)[matIdx] += leg.face;
       maturityHuf += leg.face;
       maturityByMonth.set(
         matIdx,
@@ -645,6 +662,7 @@ function prepareProjection(
     ts,
     bondValue,
     bondIncome,
+    bondRoll,
     expense,
     goalCoupon,
     saving,
@@ -669,6 +687,7 @@ function simulatePath(
   step: (i: number) => number,
   out: Float64Array | number[],
 ): number {
+  if (a.plan) return simulatePlannedPath(p, a, a.plan, step, out);
   const toGrowth = a.reinvestTarget === "growth";
   const sideMonthly =
     a.reinvestTarget === "bond" ? monthlyRate(a.reinvestBondRate) : 0; // "cash" sits idle
@@ -698,6 +717,59 @@ function simulatePath(
       const fromSide = Math.min(Math.max(side, 0), spend);
       side -= fromSide;
       growth -= spend - fromSide;
+    }
+    if (shortfall < 0 && growth + side < -1) shortfall = i;
+    out[i] = growth + side + p.bondValue[i];
+  }
+  return shortfall;
+}
+
+/**
+ * The same path under a glide path: this month's money (saving, coupons,
+ * maturities) first pays what is due, the rest is split so the growing part
+ * gets as close to its final weight as buying alone allows. From the path's
+ * end the weights are restored once a year; bonds still running are never
+ * sold, only the side pot moves.
+ */
+function simulatePlannedPath(
+  p: ProjectionPrep,
+  a: ForecastAssumptions,
+  plan: ForecastPlan,
+  step: (i: number) => number,
+  out: Float64Array | number[],
+): number {
+  const w = plan.growthWeight;
+  const sideMonthly = monthlyRate(a.reinvestBondRate * (1 - plan.cashShare));
+  const endIdx = p.keys.findIndex((k) => k >= plan.endMonth);
+  let growth = p.growth0;
+  let side = 0;
+  let shortfall = -1;
+  for (let i = 0; i <= p.months; i++) {
+    if (i > 0) {
+      const m = step(i);
+      if (growth > 0) growth *= m; // a shortfall earns nothing, see simulatePath
+      side *= 1 + sideMonthly;
+    }
+    side += p.bondRoll[i];
+    let money = p.saving[i] + p.bondIncome[i];
+    let due = p.expense[i] + p.withdrawal[i];
+    const fromMoney = Math.min(money, due);
+    money -= fromMoney;
+    due -= fromMoney;
+    const fromSide = Math.min(side, due);
+    side -= fromSide;
+    growth -= due - fromSide;
+    if (money > 0) {
+      const total = growth + side + p.bondValue[i] + money;
+      const toGrowth = Math.min(money, Math.max(0, w * total - growth));
+      growth += toGrowth;
+      side += money - toGrowth;
+    }
+    if (endIdx >= 0 && i >= endIdx && (i - endIdx) % 12 === 0 && growth > 0) {
+      const gap = w * (growth + side + p.bondValue[i]) - growth;
+      const move = gap > 0 ? Math.min(gap, side) : gap;
+      growth += move;
+      side -= move;
     }
     if (shortfall < 0 && growth + side < -1) shortfall = i;
     out[i] = growth + side + p.bondValue[i];
@@ -781,11 +853,70 @@ function mulberry32(seed: number) {
   };
 }
 
+const MC_RUNS = 1000;
+
+/**
+ * Lognormal monthly multipliers exp(μ + σₘ·z) whose median compounds to the
+ * "reális" return. Every run has its own generator, so a path is the same
+ * whatever the horizon: the page and the bot (which looks further ahead) say
+ * the same number for the same month.
+ */
+function randomSteps(a: ForecastAssumptions, opts: MonteCarloOptions, run: number): () => number {
+  const rand = mulberry32((opts.seed ?? 1337) + Math.imul(run + 1, 0x9e3779b1));
+  const sigmaM = Math.max(0, opts.sigma) / Math.sqrt(12);
+  const muM = Math.log(1 + a.annualReturn.real) / 12;
+  let spare: number | null = null;
+  const normal = () => {
+    if (spare != null) {
+      const v = spare;
+      spare = null;
+      return v;
+    }
+    let u: number;
+    do {
+      u = rand();
+    } while (u <= 1e-12);
+    const r = Math.sqrt(-2 * Math.log(u));
+    const theta = 2 * Math.PI * rand();
+    spare = r * Math.sin(theta);
+    return r * Math.cos(theta);
+  };
+  return () => Math.exp(muM + sigmaM * normal());
+}
+
+const quantile = (sorted: Float64Array, x: number) =>
+  sorted[Math.min(sorted.length - 1, Math.max(0, Math.round(x * (sorted.length - 1))))];
+
+/**
+ * The median value at the END of the horizon, nominal — the same number as
+ * the last `real` point of projectMonteCarlo, without keeping every month
+ * (the saving finder asks for it a dozen times).
+ */
+export function medianEndValue(
+  summary: PortfolioSummary,
+  assumptions: ForecastAssumptions,
+  expenses: PlannedExpense[],
+  opts: MonteCarloOptions,
+  now: Date = new Date(),
+): number {
+  const p = prepareProjection(summary, assumptions, expenses, now);
+  const runs = Math.max(50, opts.runs ?? MC_RUNS);
+  const path = new Float64Array(p.months + 1);
+  const ends = new Float64Array(runs);
+  for (let run = 0; run < runs; run++) {
+    simulatePath(p, assumptions, randomSteps(assumptions, opts, run), path);
+    ends[run] = path[p.months];
+  }
+  return quantile(ends.sort(), 0.5);
+}
+
 /**
  * Monte Carlo projection: the growth pot gets lognormal monthly returns with
- * the "reális" scenario as the expected compound return and `sigma` annual
- * volatility; bonds/coupons/expenses follow the same deterministic cashflow
- * model as projectForecast. The returned pess/real/opt are the per-month
+ * the "reális" scenario as the TYPICAL (median) yearly growth and `sigma`
+ * annual volatility: long-term return expectations are quoted as compound
+ * yearly growth, so the middle line grows exactly at the number shown to the
+ * user. Bonds/coupons/expenses follow the same deterministic cashflow model
+ * as projectForecast. The returned pess/real/opt are the per-month
  * 10th / 50th / 90th percentiles across the simulated paths, so the result
  * plugs straight into the existing chart and milestones table.
  */
@@ -798,33 +929,7 @@ export function projectMonteCarlo(
 ): ForecastResult {
   const p = prepareProjection(summary, assumptions, expenses, now);
   const months = p.months;
-  const runs = Math.max(50, opts.runs ?? 500);
-  const rand = mulberry32(opts.seed ?? 1337);
-
-  // Lognormal monthly steps: exp(μ + σₘ·z), with μ set so the EXPECTED
-  // compound growth equals the "reális" annual return.
-  const sigmaM = Math.max(0, opts.sigma) / Math.sqrt(12);
-  const muM = Math.log(1 + assumptions.annualReturn.real) / 12;
-  const drawNormal = (() => {
-    let spare: number | null = null;
-    return () => {
-      if (spare != null) {
-        const v = spare;
-        spare = null;
-        return v;
-      }
-      let u: number;
-      do {
-        u = rand();
-      } while (u <= 1e-12);
-      const r = Math.sqrt(-2 * Math.log(u));
-      const theta = 2 * Math.PI * rand();
-      spare = r * Math.sin(theta);
-      return r * Math.cos(theta);
-    };
-  })();
-  const step = () =>
-    Math.exp(muM - (sigmaM * sigmaM) / 2 + sigmaM * drawNormal());
+  const runs = Math.max(50, opts.runs ?? MC_RUNS);
 
   // dist[i] = the simulated total across runs for month i.
   const dist: Float64Array[] = Array.from(
@@ -835,7 +940,7 @@ export function projectMonteCarlo(
   const firstShort = new Array<number>(runs);
   let short = 0;
   for (let run = 0; run < runs; run++) {
-    const at = simulatePath(p, assumptions, step, path);
+    const at = simulatePath(p, assumptions, randomSteps(assumptions, opts, run), path);
     firstShort[run] = at;
     if (at >= 0) short++;
     for (let i = 0; i <= months; i++) dist[i][run] = path[i];
@@ -843,14 +948,12 @@ export function projectMonteCarlo(
   for (const d of dist) d.sort();
 
   const contributed = contributedSeries(p, summary.netDepositedHuf);
-  const q = (sorted: Float64Array, x: number) =>
-    sorted[Math.min(runs - 1, Math.max(0, Math.round(x * (runs - 1))))];
   const points: ForecastPoint[] = p.keys.map((month, i) => ({
     month,
     ts: p.ts[i],
-    pess: q(dist[i], 0.1),
-    real: q(dist[i], 0.5),
-    opt: q(dist[i], 0.9),
+    pess: quantile(dist[i], 0.1),
+    real: quantile(dist[i], 0.5),
+    opt: quantile(dist[i], 0.9),
     contributed: contributed[i],
   }));
 
@@ -872,9 +975,8 @@ export function projectMonteCarlo(
 
 /**
  * Convert a nominal projection to "today's forint": every month-i value is
- * divided by (1+inflation)^(i/12). The contributed capital is NOT deflated:
- * it is the forint amount actually paid in, which doesn't change with the
- * view — so the gap to it reads as "real gain over what I put in".
+ * divided by (1+inflation)^(i/12), the paid-in capital too — a line in another
+ * forint beside the rest could not be compared with it.
  */
 export function deflateResult(
   result: ForecastResult,
@@ -889,6 +991,7 @@ export function deflateResult(
       pess: p.pess / f,
       real: p.real / f,
       opt: p.opt / f,
+      contributed: p.contributed / f,
     };
   });
   const dist = result.dist?.map((d, i) => {
@@ -902,58 +1005,9 @@ export function deflateResult(
 // Backtest — "what would the assumed returns have said, from a past point?"
 // ---------------------------------------------------------------------------
 
-/** An actual value sample (ascending), with the cumulative net capital in. */
-export interface ValueSample {
-  ts: number;
-  value: number;
-  invested: number;
-}
-
-export interface BacktestPoint {
-  ts: number;
-  pess: number;
-  real: number;
-  opt: number;
-}
-
-/**
- * Replays the past from `samples[0]` with the scenario returns applied to the
- * WHOLE portfolio and the ACTUAL net deposits/withdrawals between samples
- * added as they happened. So the gap to the real line is purely "the market
- * vs. the assumed return", not "saved more or less than planned".
- */
-export function backtest(
-  samples: ValueSample[],
-  annualReturn: Record<ScenarioKey, number>,
-): BacktestPoint[] {
-  if (samples.length < 2) return [];
-  const yearMs = 365.25 * 24 * 3600 * 1000;
-  const v0 = samples[0].value;
-  const v = { pess: v0, real: v0, opt: v0 };
-  const out: BacktestPoint[] = [{ ts: samples[0].ts, ...v }];
-  for (let i = 1; i < samples.length; i++) {
-    const years = (samples[i].ts - samples[i - 1].ts) / yearMs;
-    const flow = samples[i].invested - samples[i - 1].invested;
-    for (const s of SCENARIOS)
-      v[s] = v[s] * Math.pow(1 + annualReturn[s], years) + flow;
-    out.push({ ts: samples[i].ts, ...v });
-  }
-  return out;
-}
-
 // ---------------------------------------------------------------------------
 // Target finder
 // ---------------------------------------------------------------------------
-
-/** First month (YYYY-MM) a scenario's value reaches `target`, or null. */
-export function firstReach(
-  result: ForecastResult,
-  key: ScenarioKey,
-  target: number,
-): string | null {
-  for (const p of result.points) if (p[key] >= target) return p.month;
-  return null;
-}
 
 /** Monte Carlo: share of paths at or above `target` in month `i`. */
 export function probAtLeast(
@@ -1029,14 +1083,12 @@ export function forecastMilestones(result: ForecastResult): Milestone[] {
 
 const STORE_KEY = "pf-forecast";
 
-export type ForecastEngine = "det" | "mc";
-
 export type ReturnSourceMode = "manual" | "outlook";
 
 export interface ForecastSettings {
   /** null → use the auto-detected recurring saving. */
   monthlySavingOverride: number | null;
-  /** Yearly raise of the monthly saving (fraction). */
+  /** Yearly raise of the monthly saving ABOVE inflation (fraction). */
   savingGrowth: number;
   /** Known fixed costs that end: the saving steps up afterwards. */
   obligations: Obligation[];
@@ -1047,27 +1099,22 @@ export interface ForecastSettings {
    * see effectiveForecastSettings (outlookReturns.ts).
    */
   returnSource: ReturnSourceMode;
-  /** Where bond coupons + matured principal are reinvested. */
+  /** Where bond coupons + matured principal go — only without a glide path. */
   reinvestTarget: ReinvestTarget;
-  /** Annual rate for the "bond" reinvest target (fraction). */
+  /** Annual rate of the bonds bought later (fraction). */
   reinvestBondRate: number;
+  /** Horizon without a (future) `targetMonth`, see forecastHorizon. */
   months: number;
   expenses: PlannedExpense[];
   /** Recurring withdrawal phase (indexed with `inflationPct`). */
   withdrawal: WithdrawalPlan;
-  /** det = 3 fixed scenarios; mc = Monte Carlo percentile fan. */
-  engine: ForecastEngine;
-  /** Annual volatility for the Monte Carlo engine (fraction). */
+  /** Annual volatility of the growth assets (fraction). */
   mcSigma: number;
-  /** Annual inflation: real-value view + withdrawal indexation (fraction). */
+  /** Annual inflation: today's forint, the saving's and the withdrawal's indexation (fraction). */
   inflationPct: number;
-  /** Show values deflated to today's forint. */
-  realMode: boolean;
-  /** Chart: backtest + earlier saved forecasts over the actual past. */
-  showPastForecast: boolean;
-  /** Target finder: amount (in the currently shown forint) and optional date. */
+  /** Target amount in today's forint. */
   targetHuf: number | null;
-  /** YYYY-MM, or "" for "no deadline". */
+  /** The date the forecast looks at (YYYY-MM), or "" for `months` from now. */
   targetMonth: string;
 }
 
@@ -1082,11 +1129,8 @@ export const DEFAULT_SETTINGS: ForecastSettings = {
   months: 120,
   expenses: [],
   withdrawal: { enabled: false, start: "", monthlyHuf: 0 },
-  engine: "det",
   mcSigma: 0.15,
   inflationPct: 0.035,
-  realMode: false,
-  showPastForecast: true,
   targetHuf: null,
   targetMonth: "",
 };
@@ -1143,6 +1187,47 @@ export function monthlyBudgetHuf(
   );
 }
 
+/** Longest horizon the projection runs (months). */
+export const MAX_HORIZON = 480;
+
+/** Months to the date the forecast looks at; a missing or past date falls back to `months`. */
+export function forecastHorizon(s: Pick<ForecastSettings, "targetMonth" | "months">, now: Date = new Date()): number {
+  const n = s.targetMonth ? monthsUntil(s.targetMonth, now) : NaN;
+  return Number.isFinite(n) && n > 0 ? Math.min(n, MAX_HORIZON) : s.months;
+}
+
+/** The saving keeps its buying power (inflation) and grows by `aboveInflation` on top. */
+export const nominalSavingGrowth = (aboveInflation: number, inflationPct: number): number =>
+  (1 + inflationPct) * (1 + aboveInflation) - 1;
+
+/** The engine's inputs from the (effective) settings — the one mapping every caller uses. */
+export function assumptionsFrom(
+  settings: ForecastSettings,
+  monthlySavingHuf: number,
+  plan: ForecastPlan | undefined,
+  now: Date = new Date(),
+): ForecastAssumptions {
+  return {
+    annualReturn: settings.annualReturn,
+    monthlySavingHuf,
+    savingGrowth: nominalSavingGrowth(settings.savingGrowth, settings.inflationPct),
+    savingSteps: obligationSteps(settings.obligations, now),
+    reinvestTarget: settings.reinvestTarget,
+    reinvestBondRate: settings.reinvestBondRate,
+    months: forecastHorizon(settings, now),
+    withdrawal: settings.withdrawal,
+    withdrawalIndex: settings.inflationPct,
+    plan,
+  };
+}
+
+/** The held instruments (what planFromGlide needs to tell bonds from the rest). */
+export function heldInstruments(summary: PortfolioSummary) {
+  return new Map(
+    summary.accounts.flatMap((a) => a.holdings.flatMap((h) => (h.instrument ? [[h.instrument.key, h.instrument] as const] : []))),
+  );
+}
+
 export function saveForecastSettings(s: ForecastSettings) {
   try {
     const json = JSON.stringify(s);
@@ -1157,7 +1242,7 @@ export function saveForecastSettings(s: ForecastSettings) {
 
 // ---------------------------------------------------------------------------
 // Forecast snapshots — "előrejelzés vs. valóság". Once a month the page stores
-// the deterministic nominal projection for the next months; later months
+// the nominal projection (median, 10–90% band) for the next months; later months
 // compare what was expected with the actual value. Synced like the other
 // planning prefs, but merged as a union (see prefs.ts) so two devices never
 // wipe each other's history.
@@ -1332,14 +1417,6 @@ export function dropForecastSnapshot(month: string): boolean {
 // The Forecast page's projection outside the page (AI context + AI tools)
 // ---------------------------------------------------------------------------
 
-/**
- * Run the deterministic projection exactly as the Forecast page sets it up —
- * saved settings, detected (or overridden) monthly saving, planned expenses
- * plus `extraExpenses` (the savings-goal deadlines) — with optional overrides
- * for what-if questions. With `outlook` and the "Kilátások alapján" mode on, the
- * growth return comes from the outlook (the returned `settings` are then the
- * effective ones, `estimate` says where they come from).
- */
 /** The stored refill goals' withdrawals still ahead (see refillExpensesWith). */
 export function storedRefillExpenses(
   summary: PortfolioSummary,
@@ -1353,6 +1430,15 @@ export function storedRefillExpenses(
   return refillExpensesWith(loadRefills(), transactions, (k) => bonds.has(k));
 }
 
+/**
+ * The forecast as the Forecast page, the bot and the AI all show it: saved
+ * settings, detected (or overridden) monthly saving, the glide path in force,
+ * planned expenses plus `extraExpenses` (the savings-goal deadlines), with
+ * optional overrides for what-if questions. `result` is in today's forint
+ * (pess / real / opt = 10 / 50 / 90 % of the simulated paths). In "Kilátások
+ * alapján" mode the growth return and σ come from `outlook` (the returned
+ * `settings` are then the effective ones, `estimate` says where from).
+ */
 export function projectFromSettings(
   summary: PortfolioSummary,
   transactions: Transaction[],
@@ -1367,34 +1453,22 @@ export function projectFromSettings(
   result: ForecastResult;
   estimate: OutlookReturnEstimate | null;
 } {
-  const stored = loadForecastSettings();
+  const saved = loadForecastSettings();
+  const stored = { ...saved, months: forecastHorizon(saved, now) };
   const estimate =
     stored.returnSource === "outlook" ? estimateFromSettings(stored, summary, outlook, now) : null;
   const settings = effectiveForecastSettings(stored, estimate);
   const monthly =
     settings.monthlySavingOverride ??
     detectRecurringSavings(transactions, fx, now).monthlyHuf;
-  const assumptions: ForecastAssumptions = {
-    annualReturn: settings.annualReturn,
-    monthlySavingHuf: monthly,
-    savingGrowth: settings.savingGrowth,
-    savingSteps: obligationSteps(settings.obligations, now),
-    reinvestTarget: settings.reinvestTarget,
-    reinvestBondRate: settings.reinvestBondRate,
-    months: settings.months,
-    withdrawal: settings.withdrawal,
-    withdrawalIndex: settings.inflationPct,
-    ...over,
-  };
-  return {
-    settings,
+  const plan = planFromGlide(latestConfig(loadGlideVersions()), heldInstruments(summary));
+  const assumptions = { ...assumptionsFrom(settings, monthly, plan, now), ...over };
+  const nominal = projectMonteCarlo(
+    summary,
     assumptions,
-    estimate,
-    result: projectForecast(
-      summary,
-      assumptions,
-      [...settings.expenses, ...extraExpenses, ...storedRefillExpenses(summary, transactions)],
-      now,
-    ),
-  };
+    [...settings.expenses, ...extraExpenses, ...storedRefillExpenses(summary, transactions)],
+    { sigma: settings.mcSigma },
+    now,
+  );
+  return { settings, assumptions, estimate, result: deflateResult(nominal, settings.inflationPct) };
 }

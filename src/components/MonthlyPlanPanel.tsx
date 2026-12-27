@@ -1,6 +1,7 @@
 import InfoTip from "./InfoTip";
 import { useState } from "react";
-import { ArrowDown, ArrowUp, BellPlus, CalendarCheck, PiggyBank } from "lucide-react";
+import { Link } from "react-router-dom";
+import { ArrowDown, ArrowUp, BellPlus, CalendarCheck, ListTree, PiggyBank } from "lucide-react";
 import {
   usePortfolio,
   useIncomeQueue,
@@ -31,7 +32,10 @@ import { formatQuantity, plannedTrade, suggestionText } from "../lib/rebalance";
 import type { PlannedTrade } from "../lib/alerts";
 import { effectiveMonthLabel } from "../lib/goals";
 import { formatMoney } from "../lib/format";
-import { AmountInput, Amt, Badge } from "./ui";
+import { AmountInput, Amt, Badge, Card } from "./ui";
+import Fold from "./Fold";
+import GoalsSettings from "./GoalsSettings";
+import { ArrivedMoney, ExtraMoney } from "./RebalancePanel";
 import PrivateText from "./PrivateText";
 
 /** The whole plan as planned trades (goal buys, hold-cash lines, glide buys). */
@@ -65,6 +69,7 @@ function LineRow({
   last,
   onMove,
   leftover,
+  detailed,
 }: {
   line: PlanLine;
   first: boolean;
@@ -73,6 +78,8 @@ function LineRow({
   onMove?: (dir: -1 | 1) => void;
   /** The leftover split: what's still missing is the later months' job, not a shortfall. */
   leftover?: boolean;
+  /** Order arrows, kind, fees and the coming account change too. */
+  detailed?: boolean;
 }) {
   const n = line.need;
   const done = n.needHuf < 1;
@@ -82,7 +89,7 @@ function LineRow({
     <li className={`rounded-xl border border-[var(--color-border)] px-3 py-2 text-sm ${done ? "opacity-60" : ""}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="flex min-w-0 items-center gap-2">
-          {onMove && (
+          {detailed && onMove && (
             <span className="flex flex-col">
               <button className={arrow} disabled={first} onClick={() => onMove(-1)} title="Előrébb a sorrendben">
                 <ArrowUp className="h-3 w-3" />
@@ -92,9 +99,11 @@ function LineRow({
               </button>
             </span>
           )}
-          <Badge tone={n.ahead ? "positive" : n.kind === "savings" ? "warning" : n.kind === "refill" ? "brand" : "neutral"}>
-            {n.ahead ? "Előrehozás" : n.kind === "savings" ? "Határidős cél" : n.kind === "refill" ? "Visszapótlás" : "DCA"}
-          </Badge>
+          {(detailed || n.ahead) && (
+            <Badge tone={n.ahead ? "positive" : n.kind === "savings" ? "warning" : n.kind === "refill" ? "brand" : "neutral"}>
+              {n.ahead ? "Előrehozás" : n.kind === "savings" ? "Határidős cél" : n.kind === "refill" ? "Visszapótlás" : "DCA"}
+            </Badge>
+          )}
           <span className={`truncate font-medium ${n.kind === "savings" || n.kind === "refill" ? "priv" : ""}`}>{n.name}</span>
         </span>
         <span className="tabular-nums">
@@ -117,10 +126,10 @@ function LineRow({
             {n.holdCash
               ? "Tartsd készpénzben a céldátumig"
               : line.viaGlide
-                ? `${n.target} — a vételek lent, a célpálya sorában`
+                ? "a célpálya vételeivel együtt"
                 : line.trade
                   ? `${n.target} vétel`
-                  : `${n.target}`}
+                  : n.target}
             {line.venue && line.venue.source !== "none" && (
               <>
                 {" → "}
@@ -136,10 +145,10 @@ function LineRow({
           <span className="tabular-nums">
             {line.trade?.quantity != null && (
               <>
-                <Amt>{formatQuantity(line.trade.quantity)} db</Amt> ·{" "}
+                <Amt>{formatQuantity(line.trade.quantity)} db</Amt>{detailed && " · "}
               </>
             )}
-            {line.trade && (
+            {detailed && line.trade && (
               <>
                 díj ≈ <Amt>{formatMoney(line.trade.costHuf)}</Amt>
                 {line.trade.fxCostHuf != null && line.trade.fxCostHuf >= 1 && (
@@ -157,7 +166,7 @@ function LineRow({
           Nem vehető, ezért készpénz: {n.holdReason}
         </div>
       )}
-      {line.upcoming && (
+      {detailed && line.upcoming && (
         <div className="mt-0.5 text-xs text-[var(--color-muted)]">
           {line.upcoming.from}-tól: {line.upcoming.label}
         </div>
@@ -183,14 +192,17 @@ function LineRow({
 }
 
 /**
- * "Havi terv": this month's saving split across every goal in order — dated
- * goals, DCA goals, then the glide path with whatever is left. The goal cards
- * and reminders read the same numbers (see monthlyPlan.ts).
+ * "E havi teendő": this month's saving split across every goal in order —
+ * dated goals, DCA goals, then the glide path with whatever is left — and all
+ * other money waiting to be placed. Order, fees and transfers show on demand.
+ * The goal cards and reminders read the same numbers (see monthlyPlan.ts).
  */
 export default function MonthlyPlanPanel() {
   const [amountRaw, setAmountRaw] = useState<string | null>(null);
+  const [detailed, setDetailed] = useState(false);
   const override = amountRaw != null ? Number(amountRaw) || 0 : null;
-  const { plan, needs, budgetHuf, defaultAmount } = useMonthlyPlan(override);
+  const { plan, needs, budgetHuf } = useMonthlyPlan(override);
+  const { breakdown } = useMonthlyBudget();
   const addReminder = usePortfolio((s) => s.addReminder);
   const reminders = usePortfolio((s) => s.reminders);
   const today = useToday();
@@ -202,69 +214,100 @@ export default function MonthlyPlanPanel() {
   const added = reminders.some((r) => r.title === title);
 
   return (
-    <section className="mb-6">
-      <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold">
-        <CalendarCheck className="h-4 w-4 text-[var(--color-brand)]" />
-        Havi terv — {monthLabel}
-        <InfoTip>
-          A havi megtakarítás sorrendben: előbb a határidős célok e havi része,
-          majd a DCA-célok, a maradék a célpályán. Ha nem elég a pénz, az
-          előrébb álló kap teljesen; a sorrend a nyilakkal állítható. A
-          kuponokat lent, a „Beérkezett” lista osztja el.
-        </InfoTip>
-      </h3>
-      <div className="mb-2 flex flex-wrap items-center gap-2 text-sm">
-        <AmountInput
-          value={String(plan.amountHuf)}
-          onValueChange={(raw) => setAmountRaw(raw)}
-          className="w-36 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1.5 text-right tabular-nums"
-        />
-        <span className="text-[var(--color-muted)]">Ft</span>
-        {amountRaw != null && (
-          <button className="text-xs text-[var(--color-muted)] underline" onClick={() => setAmountRaw(null)}>
-            vissza az alapértékre (<Amt>{formatMoney(defaultAmount)}</Amt>)
+    <Card className="p-5">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        <h2 className="flex items-center gap-2 text-lg font-semibold">
+          <CalendarCheck className="h-5 w-5 text-[var(--color-brand)]" />
+          E havi teendő
+          <InfoTip>
+            A havi keret sorrendben oszlik el: előbb a határidős célok e havi része, majd a rendszeres vételek, a maradék a
+            célpályán. Ha nem elég, az előrébb álló kap teljesen. Az app semmit nem hajt végre.
+          </InfoTip>
+        </h2>
+        <span className="text-sm text-[var(--color-muted)] tabular-nums">
+          {monthLabel}: <Amt className="font-medium text-[var(--color-text)]">{formatMoney(budgetHuf)}</Amt>
+          {doneHuf >= 1 && (
+            <>
+              , ebből kész <Amt>{formatMoney(doneHuf)}</Amt>
+            </>
+          )}{" "}
+          ·{" "}
+          <Link to="/forecast" className="text-[var(--color-brand)] hover:underline">
+            módosítás
+          </Link>
+        </span>
+      </div>
+
+      {budgetHuf <= 0 && (
+        <p className="mb-3 text-sm text-[var(--color-muted)]">
+          Nincs felismert havi megtakarítás. Add meg az Előrejelzés oldalon.
+        </p>
+      )}
+      {detailed && (
+        <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-[var(--color-muted)]">Elosztandó</span>
+          <AmountInput
+            aria-label="Elosztandó összeg"
+            value={String(plan.amountHuf)}
+            onValueChange={(raw) => setAmountRaw(raw)}
+            className="w-36 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1.5 text-right tabular-nums"
+          />
+          <span className="text-[var(--color-muted)]">Ft</span>
+          {amountRaw != null && (
+            <button className="text-xs text-[var(--color-muted)] underline" onClick={() => setAmountRaw(null)}>
+              vissza
+            </button>
+          )}
+        </div>
+      )}
+
+      <PlanBody plan={plan} detailed={detailed} onMove={(key, dir) => savePlanOrder(moveInOrder(needs, key, dir))} />
+      {breakdown.glideMode === "legacy" && (
+        <p className="mt-2 text-xs text-[var(--color-warning)]">
+          A célpálya havi összege nincs beállítva, ezért ütközik a többi céllal. Az Arány kártya szerkesztőjében adhatod meg.
+        </p>
+      )}
+      <div className="mt-2 mb-4 flex flex-wrap gap-2">
+        {steps.length > 0 && (
+          <button
+            className="btn-ghost text-xs"
+            disabled={added}
+            onClick={() =>
+              void addReminder({
+                severity: "info",
+                title,
+                detail: planTextLines(plan).join("; ") + ".",
+                to: "/goals",
+                plan: steps,
+              })
+            }
+            title={
+              added
+                ? "Ez a terv már a teendők között van"
+                : "Az egész terv egy tervezett tranzakcióként a figyelmeztetések közé (szinkron után Telegramon is)"
+            }
+          >
+            <BellPlus className="h-4 w-4" />
+            {added ? "Felvéve a teendők közé" : "Rögzítés tervezett tranzakcióként"}
           </button>
         )}
-      </div>
-      <p className="mb-2 text-xs text-[var(--color-muted)]">
-        Alapérték: havi keret <Amt>{formatMoney(budgetHuf)}</Amt>
-        {doneHuf >= 1 && (
-          <>
-            {" "}− e hónapban már teljesítve <Amt>{formatMoney(doneHuf)}</Amt>
-          </>
-        )}
-        {amountRaw != null && " (most kézzel átírva)"}
-      </p>
-
-      <PlanBody
-        plan={plan}
-        onMove={(key, dir) => savePlanOrder(moveInOrder(needs, key, dir))}
-      />
-      {steps.length > 0 && (
-        <button
-          className="btn-ghost mt-2 text-xs"
-          disabled={added}
-          onClick={() =>
-            void addReminder({
-              severity: "info",
-              title,
-              detail: planTextLines(plan).join("; ") + ".",
-              to: "/goals",
-              plan: steps,
-            })
-          }
-          title={
-            added
-              ? "Ez a terv már a teendők között van"
-              : "Az egész terv egy tervezett tranzakcióként a figyelmeztetések közé (szinkron után Telegramon is)"
-          }
-        >
-          <BellPlus className="h-4 w-4" />
-          {added ? "Felvéve a teendők közé" : "Rögzítés tervezett tranzakcióként"}
+        <button className="btn-ghost text-xs" aria-pressed={detailed} onClick={() => setDetailed((v) => !v)}>
+          <ListTree className="h-4 w-4" />
+          {detailed ? "Egyszerű nézet" : "Sorrend, díjak, utalások"}
         </button>
-      )}
+      </div>
+
+      <ArrivedMoney />
       <LeftoverSection />
-    </section>
+      <div className="mt-4 space-y-3">
+        <Fold title="Extra pénz elosztása">
+          <ExtraMoney />
+        </Fold>
+        <Fold title="Rendszeres vételek (DCA)">
+          <GoalsSettings />
+        </Fold>
+      </div>
+    </Card>
   );
 }
 
@@ -273,11 +316,13 @@ function PlanBody({
   plan,
   onMove,
   capped = true,
+  detailed = false,
 }: {
   plan: MonthlyPlan;
   onMove?: (key: string, dir: -1 | 1) => void;
   /** The glide path's monthly cap applies (not for the leftover). */
   capped?: boolean;
+  detailed?: boolean;
 }) {
   const glideSteps = plan.glidePlan?.suggestions.filter((s) => s.status === "ok") ?? [];
   // The leftover shows only what gets money; the Havi terv shows every goal.
@@ -294,36 +339,32 @@ function PlanBody({
           last={i === lines.length - 1}
           onMove={onMove && ((dir) => onMove(l.need.key, dir))}
           leftover={leftover}
+          detailed={detailed}
         />
       ))}
-      {(!leftover || plan.glideHuf >= 1) && (
+      {plan.glideHuf >= 1 && (
         <li className="rounded-xl border border-[var(--color-border)] px-3 py-2 text-sm">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="flex items-center gap-2">
-              <Badge tone="positive">Célpálya</Badge>
-              <span className="text-xs text-[var(--color-muted)]">
-                {capped ? "a maradék — mindig az utolsó" : "a teljes maradék — mindig az utolsó"}
-              </span>
+              <span className="font-medium">Célpálya</span>
+              <span className="text-xs text-[var(--color-muted)]">a maradék</span>
             </span>
             <Amt className="font-medium tabular-nums">{formatMoney(plan.glideHuf)}</Amt>
           </div>
           <div className="mt-0.5 text-xs text-[var(--color-muted)]">
-            {plan.glidePlan ? (
+            {plan.glidePlan && (
               <>
-                Célpont: {plan.glidePlan.flow.label} —{" "}
                 {glideSteps.length ? (
                   <PrivateText text={glideSteps.map(suggestionText).join("; ")} amounts />
                 ) : (
                   "nincs javasolt vétel"
                 )}
-                {glideSteps.some((s) => s.costHuf > 0) && (
+                {detailed && glideSteps.some((s) => s.costHuf > 0) && (
                   <>
                     {" "}(díj ≈ <Amt>{formatMoney(glideSteps.reduce((a, s) => a + s.costHuf, 0))}</Amt>)
                   </>
                 )}
               </>
-            ) : (
-              "A célok után nem marad rá pénz."
             )}
           </div>
           {plan.glidePlan && plan.glidePlan.notes.length > 0 && (
@@ -337,15 +378,14 @@ function PlanBody({
       )}
       {plan.freeHuf >= 1 && (
         <li className="px-3 text-xs text-[var(--color-muted)]">
-          Szabad maradék (a célpálya havi összegén felül): <Amt>{formatMoney(plan.freeHuf)}</Amt>
+          Szabad maradék: <Amt>{formatMoney(plan.freeHuf)}</Amt>
         </li>
       )}
     </ul>
-    {plan.deposits.length > 0 && (
+    {detailed && plan.deposits.length > 0 && (
       <div className="mt-3 rounded-xl border border-[var(--color-border)] px-3 py-2 text-sm">
         <div className="mb-1 text-xs font-medium text-[var(--color-muted)]">
-          Hová utald? — a fenti tételek számlánként összesítve (vétel + díj + váltás),
-          nem újabb tételek
+          Hová utald? (a fenti tételek számlánként, díjjal együtt)
         </div>
         <ul className="space-y-0.5">
           {plan.deposits.map((d) => (
@@ -431,23 +471,23 @@ function LeftoverSection() {
           <p className="mb-2 flex items-center gap-1.5 text-xs text-[var(--color-muted)]">
             {offer ? "A PocketPilotból kiszámolva; átírhatod." : "Ha kevesebbet költöttél, írd be, mennyi maradt."}
             <InfoTip>
-              Előbb a hónap még hiányzó célrészei kapnak (a Havi terv
+              Előbb a hónap még hiányzó célrészei kapnak (a fenti terv
               sorrendjében)
               {settings.pullForward &&
                 `, majd a ${settings.pullForwardMonths} hónapon belül esedékes határidős célok mindazt megkapják, ami a céldátumig még hiányzik (a későbbi célok csak az e havi részüket)`}
               , a maradék pedig mind a célpályán megy. Ami már teljesült vagy a
-              Havi tervben rögzítve van, nem kerül újra elosztásra. A hónap
+              fenti tervben rögzítve van, nem kerül újra elosztásra. A hónap
               fizetésnapja: {month.payday}.
             </InfoTip>
           </p>
           <ul className="mb-2 text-xs text-[var(--color-muted)]">
             {status.map((l) => (
-              <li key={l}>{l}</li>
+              <li key={l}><PrivateText amounts text={l} /></li>
             ))}
           </ul>
           {recorded && (
             <p className="mb-2 text-xs text-[var(--color-positive)]">
-              Erre a hónapra már rögzítettél maradékot: „{recorded.title}”.
+              Erre a hónapra már rögzítettél maradékot: „<PrivateText amounts text={recorded.title} />”.
             </p>
           )}
           {offer && (

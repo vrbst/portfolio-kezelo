@@ -61,12 +61,12 @@ export interface AiContextInput {
 }
 
 /** One line on where the forecast's yearly returns come from (only in "Kilátások alapján" mode). */
-function describeReturns(r: { pess: number; real: number; opt: number }, e: OutlookReturnEstimate): string {
+function describeReturns(r: { real: number }, e: OutlookReturnEstimate): string {
   const p = (x: number) => `${(x * 100).toFixed(1).replace(".", ",")}%`;
   const basis = e.usable
     ? `a Kilátásokból levezetve, a tartott értékpapírok ${Math.round(e.coveredShare * 100)}%-ára van adat, a többire a kézi érték`
     : "kézi érték (a Kilátásokból nincs használható adat)";
-  return `éves hozam ${p(r.pess)} / ${p(r.real)} / ${p(r.opt)} (pesszimista / reális / optimista), ${basis}`;
+  return `éves hozam ${p(r.real)}, ${basis}`;
 }
 
 export function buildFullAiContext(i: AiContextInput): string {

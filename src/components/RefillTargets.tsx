@@ -50,6 +50,29 @@ export default function RefillTargets() {
   const closed = all.filter((g) => g.closedAt);
   const edited = editing && editing !== "new" ? all.find((g) => g.id === editing) : undefined;
 
+  const dialog = editing && (editing === "new" || edited) && (
+    <RefillEditorDialog
+      goal={edited}
+      goals={all}
+      onSave={(g) => persist(all.some((x) => x.id === g.id) ? all.map((x) => (x.id === g.id ? g : x)) : [...all, g])}
+      onClose={() => setEditing(null)}
+    />
+  );
+  // Rarely needed: without one it is a single button, not a card.
+  if (progress.length === 0 && closed.length === 0)
+    return (
+      <div>
+        <button
+          className="btn-ghost text-sm"
+          title="Pénzt veszel ki a portfólióból? Az app beütemezi a visszapótlását."
+          onClick={() => setEditing("new")}
+        >
+          <Plus className="h-4 w-4" /> Új kivét
+        </button>
+        {dialog}
+      </div>
+    );
+
   return (
     <Card className="p-6">
       <div className="mb-4 flex flex-wrap items-center gap-2">
@@ -66,12 +89,6 @@ export default function RefillTargets() {
         </button>
       </div>
 
-      {progress.length === 0 && closed.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-[var(--color-border)] p-6 text-center text-sm text-[var(--color-muted)]">
-          Nincs visszapótlandó kivét. Ha hozzá kell nyúlnod a portfólióhoz, vedd fel itt: mikor, miből és
-          mennyit — az app megmutatja, mit jelent, és beütemezi a visszapótlást.
-        </div>
-      ) : (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,24rem),1fr))] gap-4">
           {progress.map((p) => (
             <RefillCard
@@ -123,16 +140,8 @@ export default function RefillTargets() {
             </div>
           ))}
         </div>
-      )}
 
-      {editing && (editing === "new" || edited) && (
-        <RefillEditorDialog
-          goal={edited}
-          goals={all}
-          onSave={(g) => persist(all.some((x) => x.id === g.id) ? all.map((x) => (x.id === g.id ? g : x)) : [...all, g])}
-          onClose={() => setEditing(null)}
-        />
-      )}
+      {dialog}
     </Card>
   );
 }

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { loadForecastSettings, type ForecastSettings } from "./forecast";
+import { forecastHorizon, loadForecastSettings, type ForecastSettings } from "./forecast";
 import { PREFS_EVENT } from "./prefs";
 import { effectiveForecastSettings, estimateFromSettings, type OutlookReturnEstimate } from "./outlookReturns";
 import { useOutlookFile } from "./outlookStore";
@@ -51,10 +51,12 @@ export function useEffectiveForecast(given?: ForecastSettings): EffectiveForecas
     window.addEventListener(PREFS_EVENT, reload);
     return () => window.removeEventListener(PREFS_EVENT, reload);
   }, [given]);
-  const settings = given ?? own;
+  const stored = given ?? own;
   const summary = usePortfolioSummary();
   const outlook = useOutlookFile();
   const now = useNow();
+  // The date the forecast looks at sets its horizon (and how much a 12-month target counts).
+  const settings = useMemo(() => ({ ...stored, months: forecastHorizon(stored, now) }), [stored, now]);
   const estimate = useMemo(
     () => (outlook === undefined ? null : estimateFromSettings(settings, summary, outlook, now)),
     [settings, summary, outlook, now],
