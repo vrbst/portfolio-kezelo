@@ -99,6 +99,8 @@ export function useLightyearFeed() {
       } catch (e) {
         at = 0;
         console.warn("Lightyear feed:", e);
+      } finally {
+        usePortfolio.setState({ feedSettled: true });
       }
     };
     void take();

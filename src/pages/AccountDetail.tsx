@@ -9,7 +9,8 @@ import {
   Trash2,
 } from "lucide-react";
 import { usePortfolio, usePortfolioSummary, useValuedInstruments } from "../lib/store";
-import { useSettledValue } from "../lib/settledValue";
+import { useHeadline } from "../lib/headline";
+import HeadlineStatus from "../components/HeadlineStatus";
 import {
   accountReturn,
   isInternalTransfer,
@@ -100,12 +101,10 @@ export default function AccountDetail() {
     account?.tbszYear ? String(account.tbszYear) : "",
   );
 
-  // The total and its EUR line move once per price round (see settledValue).
-  const headline = useMemo(
-    () => ({ total: accSummary?.totalValueHuf ?? 0, eurHuf }),
-    [accSummary?.totalValueHuf, eurHuf],
-  );
-  const { value: heldHeadline, stale: headlineStale } = useSettledValue(headline);
+  // The total and its EUR line move once, when every source is in (lib/headline.ts).
+  const headline = useHeadline();
+  const heldTotal = headline.shown?.accounts?.[id ?? ""] ?? accSummary?.totalValueHuf ?? 0;
+  const heldEurHuf = headline.shown?.eurHuf ?? eurHuf;
 
   if (!account || !accSummary) {
     return (
@@ -245,13 +244,14 @@ export default function AccountDetail() {
       >
         <StatCard
           label="Teljes érték"
-          refreshing={headlineStale}
-          numericValue={heldHeadline.total}
+          refreshing={headline.pending}
+          status={<HeadlineStatus state={headline} />}
+          numericValue={heldTotal}
           format={(n) => formatMoney(n)}
           sub={
             isTreasury
               ? undefined
-              : eurEquivalent(heldHeadline.total, heldHeadline.eurHuf)
+              : eurEquivalent(heldTotal, heldEurHuf)
           }
           index={0}
           hero

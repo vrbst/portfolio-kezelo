@@ -22,6 +22,7 @@ import {
 import { isSnappy, useSkin } from "./lib/skin";
 import { useRemoteCashflow } from "./lib/useRemoteCashflow";
 import { useLightyearFeed } from "./lib/lightyearFeed";
+import { HeadlineKeeper } from "./lib/headline";
 
 /** Re-fetch live prices at most this often when refreshing on tab focus. */
 const REFRESH_MS = 5 * 60 * 1000;
@@ -96,6 +97,7 @@ export default function App() {
   return (
     <MotionConfig reducedMotion={isSnappy(skin) ? "always" : "user"}>
       <div className="flex min-h-screen">
+        <HeadlineKeeper />
         <Sidebar />
         <main className="flex-1 min-w-0">
           <div className="relative mx-auto max-w-7xl px-4 pb-28 pt-0 md:px-8 md:py-8 2xl:max-w-[1600px]">

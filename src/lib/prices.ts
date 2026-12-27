@@ -947,6 +947,7 @@ export async function fetchLiveFx(
       try {
         const res = await fetch(
           `https://api.frankfurter.app/latest?from=${ccy}&to=HUF`,
+          { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) },
         );
         if (!res.ok) return;
         const data = (await res.json()) as { rates?: { HUF?: number } };

@@ -115,6 +115,8 @@ async function ghFetch(
   return fetch(`${API}${path}`, {
     // GitHub lets the browser keep an answer for a minute: a file written meanwhile would come back old.
     cache: "no-store",
+    // A hung read must not keep the start-up (and the headline) waiting forever.
+    ...(!init?.method && { signal: AbortSignal.timeout(30_000) }),
     ...init,
     headers: {
       Authorization: `Bearer ${config.token}`,

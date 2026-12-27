@@ -18,10 +18,10 @@ import {
   usePortfolioSummary,
   useGoalProgress,
   useValueSeries,
-  useDayChange,
   useValuedInstruments,
 } from "../lib/store";
-import { useSettledValue } from "../lib/settledValue";
+import { useHeadline, useLiveHeadline } from "../lib/headline";
+import HeadlineStatus from "../components/HeadlineStatus";
 import {
   accountReturn,
   isEmptyAccount,
@@ -129,16 +129,11 @@ export default function Dashboard() {
   const sparkUp =
     valueSpark.length > 1 && valueSpark[valueSpark.length - 1] >= valueSpark[0];
 
-  // Change between the last two samples → the hero's "ma" pill (shared hook).
-  const liveDayChange = useDayChange();
-
-  // The hero total, its EUR line and the day change move together, once per
-  // price round — not through every partial write of the round.
-  const headline = useMemo(
-    () => ({ total: summary.totalValueHuf, eurHuf, dayChange: liveDayChange }),
-    [summary.totalValueHuf, eurHuf, liveDayChange],
-  );
-  const { value: held, stale: headlineStale } = useSettledValue(headline);
+  // The big numbers move once, when every source is in; until then they are
+  // the last final ones, and the card says so (lib/headline.ts).
+  const live = useLiveHeadline();
+  const headline = useHeadline();
+  const held = headline.shown ?? live;
   const dayChange = held.dayChange;
 
   // Per-account value trend for the account-card sparklines. Reuses the same
@@ -330,7 +325,8 @@ export default function Dashboard() {
     <StatCard
       variant={isMobile ? "bare" : undefined}
       label="Teljes érték"
-      refreshing={headlineStale}
+      refreshing={headline.pending}
+      status={<HeadlineStatus state={headline} />}
       numericValue={held.total}
       format={(n) => formatMoney(n, "HUF")}
       sub={
@@ -374,10 +370,11 @@ export default function Dashboard() {
     <StatCard
       variant={isMobile ? "compact" : undefined}
       label="Teljes hozam"
-      numericValue={summary.totalPlHuf}
+      refreshing={headline.pending}
+      numericValue={held.pl}
       format={(n) => formatMoney(n, "HUF", { sign: true })}
-      sub={eurEquivalent(summary.totalPlHuf, eurHuf, { sign: true })}
-      deltaPct={summary.totalReturnPct}
+      sub={eurEquivalent(held.pl, held.eurHuf, { sign: true })}
+      deltaPct={held.returnPct}
       icon={<TrendingUp className="h-5 w-5" />}
       index={1}
     />

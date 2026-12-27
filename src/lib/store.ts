@@ -105,6 +105,12 @@ interface PortfolioState {
   pricesLoading: boolean;
   /** True once a price round (file, FX, every security) has finished this session. */
   pricesSettled: boolean;
+  /** Held securities and currencies the last price round got no live quote for. */
+  failedQuotes: string[];
+  /** The start-up's other sources have answered (or failed): see lib/headline.ts. */
+  historySettled: boolean;
+  bondRatesSettled: boolean;
+  feedSettled: boolean;
 
   /** Alert history (seen / dismissed), synced. Keyed by stable alert id. */
   alertState: AlertState;
@@ -430,6 +436,10 @@ function withTimeout<T>(p: Promise<T | null>, ms: number): Promise<T | null> {
 // True once a live FX fetch succeeded this session — see refreshPrices.
 let liveFxThisSession = false;
 
+// Price rounds in flight: a new security starts one while another still runs,
+// and the prices are only settled when the last of them has ended.
+let openRounds = 0;
+
 // Debounced background auto-push: coalesces a burst of imports/edits into one
 // upload a couple of seconds after the last change.
 let autoSyncTimer: ReturnType<typeof setTimeout> | null = null;
@@ -472,6 +482,10 @@ export const usePortfolio = create<PortfolioState>((set, get) => ({
   priceUpdatedAt: undefined,
   pricesLoading: false,
   pricesSettled: false,
+  failedQuotes: [],
+  historySettled: false,
+  bondRatesSettled: false,
+  feedSettled: false,
   alertState: {},
   alertConfig: loadAlertConfig(),
   goals: [],
@@ -581,7 +595,9 @@ export const usePortfolio = create<PortfolioState>((set, get) => ({
     });
     // Pull live prices in the background (non-blocking).
     void get().refreshPrices();
-    void loadBondRatesFile().then((bondRates) => bondRates && set({ bondRates }));
+    void loadBondRatesFile().then((bondRates) =>
+      set({ ...(bondRates && { bondRates }), bondRatesSettled: true }),
+    );
   },
 
   importParsed: async (parsed) => {
@@ -734,13 +750,21 @@ export const usePortfolio = create<PortfolioState>((set, get) => ({
   },
 
   refreshPrices: async () => {
+    openRounds++;
     set({ pricesLoading: true });
+    let finished = false;
     try {
       await priceRound();
+      finished = true;
     } finally {
+      openRounds--;
       // A failed round still ends the round: what is in is the best there is,
       // so the forecast snapshot (snapshotReady) must not wait for it forever.
-      set({ pricesLoading: false, pricesSettled: true });
+      set((s) => ({
+        pricesLoading: openRounds > 0,
+        pricesSettled: s.pricesSettled || openRounds === 0,
+        ...(!finished && { failedQuotes: ["EUR"] }),
+      }));
     }
     async function priceRound() {
       // Price every held ETF / stock / fund. Symbols are resolved from the ISIN
@@ -754,6 +778,7 @@ export const usePortfolio = create<PortfolioState>((set, get) => ({
           isin: i.isin ?? i.key,
           currency: i.currency,
         }));
+      const currencies = fxCurrencies(get().instruments, get().transactions);
       // History is owned by refreshHistory (runs once on startup), so the 5-minute
       // price poll never clobbers the live-fetched chart series.
       const priceOf = (q: Record<string, LiveQuote>) =>
@@ -808,8 +833,14 @@ export const usePortfolio = create<PortfolioState>((set, get) => ({
               : done
                 ? (priceFile?.updatedAt ?? s.priceUpdatedAt)
                 : (s.priceUpdatedAt ?? priceFile?.updatedAt),
-            pricesLoading: done ? false : s.pricesLoading,
-            pricesSettled: done || s.pricesSettled,
+            pricesLoading: done ? openRounds > 1 : s.pricesLoading,
+            pricesSettled: (done && openRounds === 1) || s.pricesSettled,
+            ...(done && {
+              failedQuotes: [
+                ...currencies.filter((c) => !fxQuotes[c]),
+                ...targets.map((t) => t.key).filter((k) => !priceQuotes[k]),
+              ],
+            }),
           };
         });
       };
@@ -829,9 +860,7 @@ export const usePortfolio = create<PortfolioState>((set, get) => ({
         if (file) apply(file, {}, {});
         return file;
       });
-      const fxPromise = fetchLiveFx(
-        fxCurrencies(get().instruments, get().transactions),
-      ).then((fxQuotes) => {
+      const fxPromise = fetchLiveFx(currencies).then((fxQuotes) => {
         if (Object.keys(fxQuotes).length > 0) apply(null, fxQuotes, {});
         return fxQuotes;
       });
@@ -864,34 +893,38 @@ export const usePortfolio = create<PortfolioState>((set, get) => ({
   },
 
   refreshHistory: async () => {
-    // Committed snapshot first (instant first paint), then live Yahoo history
-    // for every held ETF/stock/fund — merged so a newly bought ETF gets a full
-    // chart series the build-time script never knew about.
-    const committed = (await loadHistoryFile()) ?? get().historyFile;
-    if (committed) set({ historyFile: committed });
+    try {
+      // Committed snapshot first (instant first paint), then live Yahoo history
+      // for every held ETF/stock/fund — merged so a newly bought ETF gets a full
+      // chart series the build-time script never knew about.
+      const committed = (await loadHistoryFile()) ?? get().historyFile;
+      if (committed) set({ historyFile: committed });
 
-    const tickerTypes = new Set(["etf", "stock", "fund"]);
-    const targets = get()
-      .instruments.filter((i) => tickerTypes.has(i.type))
-      .map((i) => ({
-        key: i.key,
-        isin: i.isin ?? i.key,
-        currency: i.currency,
-      }));
-    if (targets.length === 0) return;
+      const tickerTypes = new Set(["etf", "stock", "fund"]);
+      const targets = get()
+        .instruments.filter((i) => tickerTypes.has(i.type))
+        .map((i) => ({
+          key: i.key,
+          isin: i.isin ?? i.key,
+          currency: i.currency,
+        }));
+      if (targets.length === 0) return;
 
-    const live = await fetchLiveHistory(
-      targets,
-      undefined,
-      fxCurrencies(get().instruments, get().transactions),
-    );
-    set({
-      historyFile: {
-        updatedAt: live.updatedAt ?? committed?.updatedAt,
-        prices: mergeDatedSeries(committed?.prices, live.prices),
-        fx: mergeDatedSeries(committed?.fx, live.fx),
-      },
-    });
+      const live = await fetchLiveHistory(
+        targets,
+        undefined,
+        fxCurrencies(get().instruments, get().transactions),
+      );
+      set({
+        historyFile: {
+          updatedAt: live.updatedAt ?? committed?.updatedAt,
+          prices: mergeDatedSeries(committed?.prices, live.prices),
+          fx: mergeDatedSeries(committed?.fx, live.fx),
+        },
+      });
+    } finally {
+      set({ historySettled: true });
+    }
   },
 
   reconcileAlerts: (active) => {

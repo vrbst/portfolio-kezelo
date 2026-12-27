@@ -344,6 +344,7 @@ export function RollingNumber({
   value,
   format,
   gradient = false,
+  rollIn = true,
 }: {
   value: number;
   format: (n: number) => string;
@@ -354,10 +355,12 @@ export function RollingNumber({
    * layout) — it reads as one continuous gradient.
    */
   gradient?: boolean;
+  /** Roll up from zeros at first paint; off, the number is just there. */
+  rollIn?: boolean;
 }) {
   const reduce = useReducedMotion();
   // First paint parks every column at 0, the next frame rolls them into place.
-  const [mounted, setMounted] = useState(reduce);
+  const [mounted, setMounted] = useState(reduce || !rollIn);
   useEffect(() => {
     if (mounted) return;
     const id = requestAnimationFrame(() => setMounted(true));
@@ -551,13 +554,16 @@ export function StatCard({
   sparkStroke = "var(--color-brand)",
   variant = "card",
   refreshing = false,
+  status,
 }: {
   label: string;
   /**
    * The shown number is the previous one while a fresh one is on its way:
-   * dimmed, with a sweeping highlight and a "frissül…" tag.
+   * dimmed. `status` says it in words.
    */
   refreshing?: boolean;
+  /** Small tag beside the label (e.g. how fresh the number is). */
+  status?: ReactNode;
   /** Static value; ignored when numericValue + format are given (count-up). */
   value?: ReactNode;
   /** When set (with `format`), the value counts up on mount / change. */
@@ -620,6 +626,7 @@ export function StatCard({
         value={numericValue}
         format={format}
         gradient={hero || bare}
+        rollIn={!hero && !bare}
       />
     ) : (
       value
@@ -665,15 +672,7 @@ export function StatCard({
         >
           {label}
         </span>
-        {refreshing && (
-          <span
-            className="flex shrink-0 items-center gap-1.5 text-[11px] text-[var(--color-muted)]"
-            role="status"
-          >
-            <span className="live-dot relative h-1.5 w-1.5 rounded-full bg-[var(--color-brand)]" />
-            frissül…
-          </span>
-        )}
+        {status}
         {icon && !bare && (
           <span className="shrink-0 text-[var(--color-muted)]">{icon}</span>
         )}

@@ -857,6 +857,78 @@ test("the app shows the same total the bot computes", async ({ page }) => {
     .toContain(`${digits}Ft`);
 });
 
+test.describe("the total value says whether it is the current one", () => {
+  const SAVED = 12_345_678;
+  const digits = (s: string | null) => Number((s ?? "").replace(/\D/g, ""));
+
+  /** Yahoo through the proxy: EUR/HUF at 400, every security at 100 EUR. */
+  async function quotes(page: Page, delayMs: (symbol: string) => number) {
+    await page.route(/workers\.dev/, async (r) => {
+      const target = new URL(new URL(r.request().url()).searchParams.get("url") ?? "http://x/");
+      const symbol = decodeURIComponent(target.pathname.split("/").pop() ?? "");
+      if (!target.pathname.includes("/finance/chart/")) return r.abort();
+      await new Promise((res) => setTimeout(res, delayMs(symbol)));
+      const fx = symbol.endsWith("=X");
+      const meta = { regularMarketPrice: fx ? 400 : 100, currency: fx ? "HUF" : "EUR" };
+      await r.fulfill({ json: { chart: { result: [{ meta }] } } }).catch(() => {});
+    });
+  }
+
+  /** Every value the hero card shows from the start of the page load on. */
+  async function record(page: Page) {
+    await page.addInitScript((saved) => {
+      localStorage.setItem(
+        "pf-headline",
+        JSON.stringify({ at: Date.now() - 2 * 3600_000, shown: { total: saved, pl: 1, dayChange: null } }),
+      );
+      const seen: string[] = [];
+      Object.assign(window, { seenTotals: seen });
+      const look = () => {
+        const label = [...document.querySelectorAll("main span")].find((e) => e.textContent === "Teljes érték");
+        const v = label?.parentElement?.parentElement?.querySelector("[aria-label$='Ft']")?.getAttribute("aria-label");
+        if (v && seen.at(-1) !== v) seen.push(v);
+      };
+      new MutationObserver(look).observe(document, { subtree: true, childList: true, attributes: true });
+    }, SAVED);
+  }
+  const seen = (page: Page) =>
+    page.evaluate(() => (window as unknown as { seenTotals: string[] }).seenTotals).then((a) => a.map(digits));
+  const status = (page: Page) => page.locator("main").getByTestId("headline-status").first();
+
+  test("start-up: the previous value, marked, then one move to the final one", async ({ page }) => {
+    await openSeeded(page, { sync: true });
+    // Everything answers at a different time; the cloud copy, the slowest, brings a new deposit.
+    await quotes(page, (s) => (s.endsWith("=X") ? 200 : s.startsWith("VWCE") ? 500 : 900));
+    const snap = fixtureSnapshot();
+    const dep = snap.transactions.find((t) => t.type === "deposit")!;
+    snap.transactions.push({ ...dep, id: "uj-befizetes" });
+    await page.route(/api\.github\.com\/repos\/teszt\/adat\/contents\//, async (r) => {
+      if (!new URL(r.request().url()).pathname.endsWith("/data.json")) return r.fulfill({ status: 404, body: "" });
+      await new Promise((res) => setTimeout(res, 2500));
+      await r.fulfill({ json: { sha: "s2", content: Buffer.from(JSON.stringify(snap), "utf8").toString("base64") } });
+    });
+    await record(page);
+    await page.goto("./#/");
+    await page.reload();
+    await expect(status(page)).toContainText("08:00-i érték, frissül…");
+    await expect(status(page)).toContainText("friss · 10:0", { timeout: 15_000 });
+    const totals = await seen(page);
+    expect(totals[0]).toBe(SAVED);
+    expect(totals).toHaveLength(2);
+    // The final value is kept for the next start.
+    const kept = await page.evaluate(() => JSON.parse(localStorage.getItem("pf-headline")!).shown.total);
+    expect(Math.round(kept)).toBe(totals[1]);
+  });
+
+  test("without quotes it says the value is not fully fresh, and why", async ({ page }) => {
+    await openSeeded(page);
+    await show(page, "/");
+    await expect(status(page)).toContainText("nem teljesen friss");
+    await expect(status(page)).toHaveAttribute("title", /Nem jött friss árfolyam: .*VWCE/);
+    expect(await page.evaluate(() => localStorage.getItem("pf-headline"))).toBeNull();
+  });
+});
+
 test.describe("dashboard value chart", () => {
   const tickTexts = (page: Page, axis: "x" | "y") =>
     page.locator(`main .recharts-${axis}Axis-tick-labels .recharts-cartesian-axis-tick-value`).allTextContents();
@@ -1432,7 +1504,7 @@ test.describe("delete all data", () => {
   test("the database and the planning prefs (goals…) are gone; look and privacy settings stay", async ({ page }) => {
     await openSeeded(page);
     await page.evaluate(() => localStorage.setItem("pf-skin", "terminal"));
-    const synced = ["pf-savings", "pf-savings-updated", "pf-glidepath", "pf-glidepath-updated", "pf-income", "pf-broker-fees"];
+    const synced = ["pf-savings", "pf-savings-updated", "pf-glidepath", "pf-glidepath-updated", "pf-income", "pf-broker-fees", "pf-headline"];
     const before = await ls(page, synced);
     for (const k of ["pf-savings", "pf-glidepath"]) expect(before[k], `${k} is seeded`).not.toBeNull();
 
