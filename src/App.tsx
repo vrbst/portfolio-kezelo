@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useLocation, useOutlet } from "react-router-dom";
 import {
   AnimatePresence,
@@ -14,83 +14,14 @@ import UpdatePrompt from "./components/UpdatePrompt";
 import TouchTitles from "./components/TouchTitles";
 import AlertsBanner from "./components/AlertsBanner";
 import { Skeleton } from "./components/ui";
-import {
-  usePortfolio,
-  useActiveAlerts,
-  useAlertsReadiness,
-} from "./lib/store";
 import { isSnappy, useSkin } from "./lib/skin";
-import { useRemoteCashflow } from "./lib/useRemoteCashflow";
-import { useLightyearFeed } from "./lib/lightyearFeed";
+import { useAppRuntime } from "./lib/useAppRuntime";
 import { HeadlineKeeper } from "./lib/headline";
-
-/** Re-fetch live prices at most this often when refreshing on tab focus. */
-const REFRESH_MS = 5 * 60 * 1000;
 
 export default function App() {
   const location = useLocation();
-  const load = usePortfolio((s) => s.load);
-  const loaded = usePortfolio((s) => s.loaded);
-  const privacy = usePortfolio((s) => s.privacy);
+  const loaded = useAppRuntime();
   const skin = useSkin((s) => s.skin);
-  const refreshPrices = usePortfolio((s) => s.refreshPrices);
-  const reconcileAlerts = usePortfolio((s) => s.reconcileAlerts);
-  const startupSync = usePortfolio((s) => s.startupSync);
-  const refreshHistory = usePortfolio((s) => s.refreshHistory);
-  const activeAlerts = useActiveAlerts();
-  const alertsReadiness = useAlertsReadiness();
-
-  useEffect(() => {
-    load();
-  }, [load]);
-
-  useRemoteCashflow();
-  useLightyearFeed();
-
-  // Once local data is loaded, pull from the cloud if it has a newer copy, and
-  // fetch the daily chart history for every held security.
-  useEffect(() => {
-    if (loaded) {
-      void startupSync();
-      void refreshHistory();
-    }
-  }, [loaded, startupSync, refreshHistory]);
-
-  // Fold the current active alerts into the synced history (seen / fulfilled)
-  // — only once this device reflects the cloud copy: alerts from stale local
-  // data (or an offline start) must never land in the synced history.
-  useEffect(() => {
-    if (loaded && alertsReadiness === "ready") reconcileAlerts(activeAlerts);
-  }, [loaded, alertsReadiness, activeAlerts, reconcileAlerts]);
-
-  // Keep prices fresh: poll every 5 minutes, and whenever the user returns to
-  // the tab (but not more often than REFRESH_MS, to avoid a focus storm).
-  useEffect(() => {
-    let last = Date.now();
-    const refresh = () => {
-      last = Date.now();
-      void refreshPrices();
-    };
-    const id = setInterval(refresh, REFRESH_MS);
-    const onVisible = () => {
-      if (
-        document.visibilityState === "visible" &&
-        Date.now() - last > REFRESH_MS
-      )
-        refresh();
-    };
-    document.addEventListener("visibilitychange", onVisible);
-    window.addEventListener("focus", onVisible);
-    return () => {
-      clearInterval(id);
-      document.removeEventListener("visibilitychange", onVisible);
-      window.removeEventListener("focus", onVisible);
-    };
-  }, [refreshPrices]);
-
-  useEffect(() => {
-    document.documentElement.classList.toggle("privacy-on", privacy);
-  }, [privacy]);
 
   // Terminal/retro skins: no sliding/springing — only fades remain, so they feel
   // snappy.

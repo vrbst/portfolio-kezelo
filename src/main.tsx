@@ -29,6 +29,7 @@ window.addEventListener(
   { passive: true },
 );
 import App from "./App";
+import { HorizontError, HorizontLoading } from "./horizont/fallback";
 import Dashboard from "./pages/Dashboard";
 import Accounts from "./pages/Accounts";
 import AccountDetail from "./pages/AccountDetail";
@@ -62,6 +63,14 @@ const router = createHashRouter([
       { path: "import", element: <Import /> },
       { path: "settings", element: <Settings /> },
     ],
+  },
+  // The experimental second interface over the same data (#/horizont). Its own
+  // chunk, so the original app does not load any of it.
+  {
+    path: "/horizont",
+    lazy: async () => ({ Component: (await import("./horizont/Horizont")).default }),
+    hydrateFallbackElement: <HorizontLoading />,
+    errorElement: <HorizontError />,
   },
 ]);
 

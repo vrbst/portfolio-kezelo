@@ -145,3 +145,14 @@
 - Az eszközök mezőnként építik a kimenetet (nincs app-objektum szétterítve), a szövegek tisztítottak és ≤ 80 karakteresek; a `scripts/mcp/mcp.test.ts` tiltott kulcs- és értéklistával ellenőrzi. Új mező csak ennek a szakasznak a frissítésével és tesztelt kivétellel kerülhet be.
 - Az adatot a bot betöltője adja (`loadSnapshot` + nyilvános ár-/kötvényfájlok + `buildContext`), 5 perces memóriabeli gyorsítótárral; nem ír semmit, nem hív hubot, Yahoo-t, PocketPilotot vagy Lightyear-feedet.
 - Indítás: `node --import tsx scripts/mcp/server.ts` (egyetlen folyamat; a tsx CLI külön gyereket indítana, amit a hub nem ölne ki). Nincs HTTP / OAuth / tunnel: az a hub dolga.
+
+## Horizont: kísérleti második felület (`#/horizont`)
+- Külön felület ugyanazon az adaton (`src/horizont/`), saját lusta csomagban; az eredeti felületről szándékosan nem mutat rá link. Négy időlépték
+  (Ma, Hónap, Év, Pálya), mindegyik egy kérdésre válaszol. Csak olvas: szerkeszteni a klasszikus oldalakon lehet, oda linkel.
+- Saját számítása nincs: a közös horgokat és a `projectFromSettings`-et hívja (e2e teszt veti össze az Előrejelzés oldallal). A háttérmunka
+  (betöltés, szinkron, árfrissítés, teendő-előzmény) közös: `src/lib/useAppRuntime.ts`, az `App.tsx` is ezt használja.
+- **A vászonra személyes összeg vagy célnév nem kerülhet** (az adatvédelmi mód csak a DOM-ot takarja ki): ezek HTML-ben, `.amt` / `.priv` jelöléssel.
+- **Teljesítmény:** a vászon csak mozgás közben rajzol (e2e teszt: nyugalomban nulla rajzolás), CSS-ben csak `transform` és `opacity` animálható, nincs
+  `backdrop-filter`. Lassú gépen mozgás közben felezi a felbontást. Az előrejelzés üresjáratban fut (`requestIdleCallback`).
+- A közös, egyelemű gyorsítótárak (`sharedMemo`, `storeHooks.ts`) azonosság szerint kulcsoltak: beállítást horogban mindig `sharedPref(load)`-dal tölts be,
+  a belőle számolt listát `sharedMemo`-val; komponensenkénti másolat kidobja a többiek eredményét (újraszámolási ciklus lett belőle).

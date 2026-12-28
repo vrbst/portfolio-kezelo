@@ -1,7 +1,7 @@
 // Memoised selector hooks over the portfolio store (shared across all
 // consumers). Grew out of store.ts, which re-exports everything here.
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { Account, Instrument, Transaction } from "./model";
 import {
   computePortfolio,
@@ -155,6 +155,22 @@ function sharedMemo<A extends readonly unknown[], R>(
     cache = { deps, value };
     return value;
   };
+}
+
+const prefCache = new Map<unknown, { json: string; value: unknown }>();
+
+/**
+ * `load()`, but the same object for every component while the stored content
+ * is the same. The shared memos below hold one entry keyed by identity: with a
+ * copy per component, each consumer's render threw out the others' result.
+ */
+export function sharedPref<T>(load: () => T): T {
+  const value = load();
+  const json = JSON.stringify(value) ?? "";
+  const hit = prefCache.get(load);
+  if (hit && hit.json === json) return hit.value as T;
+  prefCache.set(load, { json, value });
+  return value;
 }
 
 const cachedValuedInstruments = sharedMemo(
@@ -341,9 +357,9 @@ const cachedAlerts = sharedMemo(
  * arrives from another device (remote). Both fire PREFS_EVENT.
  */
 export function useAllSavingsGoals(): SavingsGoal[] {
-  const [goals, setGoals] = useState<SavingsGoal[]>(loadSavingsGoals);
+  const [goals, setGoals] = useState<SavingsGoal[]>(() => sharedPref(loadSavingsGoals));
   useEffect(() => {
-    const on = () => setGoals(loadSavingsGoals());
+    const on = () => setGoals(sharedPref(loadSavingsGoals));
     window.addEventListener(PREFS_EVENT, on);
     return () => window.removeEventListener(PREFS_EVENT, on);
   }, []);
@@ -352,19 +368,20 @@ export function useAllSavingsGoals(): SavingsGoal[] {
 
 /** Refill goals (Visszapótlás) — a synced pref, reactive like the savings goals. */
 export function useAllRefills(): RefillGoal[] {
-  const [goals, setGoals] = useState<RefillGoal[]>(loadRefills);
+  const [goals, setGoals] = useState<RefillGoal[]>(() => sharedPref(loadRefills));
   useEffect(() => {
-    const on = () => setGoals(loadRefills());
+    const on = () => setGoals(sharedPref(loadRefills));
     window.addEventListener(PREFS_EVENT, on);
     return () => window.removeEventListener(PREFS_EVENT, on);
   }, []);
   return goals;
 }
 
+const cachedActiveRefills = sharedMemo((all: RefillGoal[]) => activeRefills(all));
+
 /** The refill goals still open. */
 export function useRefills(): RefillGoal[] {
-  const all = useAllRefills();
-  return useMemo(() => activeRefills(all), [all]);
+  return cachedActiveRefills(useAllRefills());
 }
 
 const cachedRefillProgress = sharedMemo(
@@ -393,6 +410,8 @@ const cachedRefillProgress = sharedMemo(
   },
 );
 
+const cachedPlannedSales = sharedMemo((refills: RefillGoal[], transactions: Transaction[]) => plannedSales(refills, transactions));
+
 /**
  * The refill withdrawals not in the ledger yet, as planned sales: pass them to
  * the coupon schedule (futureBondCashflows, computeSavingsProgress) so a memo
@@ -401,7 +420,7 @@ const cachedRefillProgress = sharedMemo(
 export function usePlannedSales(): PlannedSale[] {
   const refills = useRefills();
   const transactions = usePortfolio((s) => s.transactions);
-  return useMemo(() => plannedSales(refills, transactions), [refills, transactions]);
+  return cachedPlannedSales(refills, transactions);
 }
 
 /** Each open refill goal's progress and this month's part. */
@@ -419,10 +438,11 @@ export function useRefillProgress(): RefillProgress[] {
   );
 }
 
+const cachedActiveGoals = sharedMemo((all: SavingsGoal[]) => activeGoals(all));
+
 /** The goals still open — closed ones take no part in alerts or plans. */
 export function useSavingsGoals(): SavingsGoal[] {
-  const all = useAllSavingsGoals();
-  return useMemo(() => activeGoals(all), [all]);
+  return cachedActiveGoals(useAllSavingsGoals());
 }
 
 export function useGoalNamesByInstrument(): Map<string, string[]> {
@@ -453,6 +473,11 @@ export function useAlertsReadiness(): AlertsReadiness {
 }
 
 const NO_ALERTS: Alert[] = [];
+
+const cachedEmergency = sharedMemo(
+  (summary: PortfolioSummary, months: CashflowMonth[], settings: CashflowSettings, reserved: Map<string, number>) =>
+    emergencyReserve(summary, months, settings, reserved).byAccount,
+);
 
 export function useActiveAlerts(): Alert[] {
   const readiness = useAlertsReadiness();
@@ -487,10 +512,7 @@ export function useActiveAlerts(): Alert[] {
   );
   const cashflowMonths = useEffectiveCashflow();
   const cashflowSettings = useCashflowSettings();
-  const emergency = useMemo(
-    () => emergencyReserve(summary, cashflowMonths, cashflowSettings, reserved).byAccount,
-    [summary, cashflowMonths, cashflowSettings, reserved],
-  );
+  const emergency = cachedEmergency(summary, cashflowMonths, cashflowSettings, reserved);
   const refills = useRefillProgress();
   // Planned sales change the goals' coupons: an input of the memo below.
   const sales = usePlannedSales();
@@ -559,13 +581,13 @@ export function useGlideSignals(
  * only while no version exists anywhere).
  */
 export function useGlideVersions(): GlideConfig[] {
-  const [versions, setVersions] = useState<GlideConfig[]>(loadGlideVersions);
+  const [versions, setVersions] = useState<GlideConfig[]>(() => sharedPref(loadGlideVersions));
   const loaded = usePortfolio((s) => s.loaded);
   const cloudChecked = usePortfolio((s) => s.cloudChecked);
   const instruments = usePortfolio((s) => s.instruments);
   const summary = usePortfolioSummary();
   useEffect(() => {
-    const on = () => setVersions(loadGlideVersions());
+    const on = () => setVersions(sharedPref(loadGlideVersions));
     window.addEventListener(PREFS_EVENT, on);
     return () => window.removeEventListener(PREFS_EVENT, on);
   }, []);
@@ -802,15 +824,17 @@ export function usePositionsAt(): PositionsAt {
   return cachedPositionsAt(accounts, transactions, instruments, fx, history, summary, today);
 }
 
-/** Bumps on every pref change (local save or sync pull). */
+let prefsVersion = 0;
+if (typeof window !== "undefined") window.addEventListener(PREFS_EVENT, () => prefsVersion++);
+
+const onPrefs = (changed: () => void) => {
+  window.addEventListener(PREFS_EVENT, changed);
+  return () => window.removeEventListener(PREFS_EVENT, changed);
+};
+
+/** Bumps on every pref change (local save or sync pull); the same number in every component. */
 function usePrefsVersion(): number {
-  const [n, setN] = useState(0);
-  useEffect(() => {
-    const on = () => setN((v) => v + 1);
-    window.addEventListener(PREFS_EVENT, on);
-    return () => window.removeEventListener(PREFS_EVENT, on);
-  }, []);
-  return n;
+  return useSyncExternalStore(onPrefs, () => prefsVersion);
 }
 
 const cachedBudget = sharedMemo(
@@ -953,9 +977,9 @@ export function useIncomeQueue(): {
 
 /** A synced pref from localStorage, reloaded on every pref change. */
 function usePref<T>(load: () => T): T {
-  const [v, setV] = useState<T>(load);
+  const [v, setV] = useState<T>(() => sharedPref(load));
   useEffect(() => {
-    const on = () => setV(load());
+    const on = () => setV(() => sharedPref(load));
     window.addEventListener(PREFS_EVENT, on);
     return () => window.removeEventListener(PREFS_EVENT, on);
   }, [load]);
@@ -1006,11 +1030,13 @@ export function useCashflowSkips(): CashflowSkip[] {
   return usePref(loadCashflowSkips);
 }
 
+const cachedEffectiveCashflow = sharedMemo((months: CashflowMonth[], skips: CashflowSkip[]) => applySkips(months, skips));
+
 /** The monthly sums with the skipped items taken out: what every calculation should use. */
 export function useEffectiveCashflow(): CashflowMonth[] {
   const months = useCashflow();
   const skips = useCashflowSkips();
-  return useMemo(() => applySkips(months, skips), [months, skips]);
+  return cachedEffectiveCashflow(months, skips);
 }
 
 export function useCashflowSettings(): CashflowSettings {
