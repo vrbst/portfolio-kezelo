@@ -31,7 +31,7 @@ interface Node {
 export function futureLine(points: ForecastPoint[], payouts: ForecastPayout[], now: number, total: number): FuturePoint[] {
   const paid = payouts.map((p) => ({ ...p, ts: Math.max(p.ts, now + 1) }));
   const kept = (i: number) =>
-    payouts.reduce((sum, p) => sum + (i >= p.month ? p.huf : p.withheld.reduce((s, w) => (w.month <= i ? s + w.huf : s), 0)), 0);
+    payouts.reduce((sum, p) => sum + (i >= p.month ? p.huf : (p.kept[i] ?? 0)), 0);
   const nodes: Node[] = [{ ts: now, mid: total, down: 0, up: 0 }];
   points.forEach((p, i) => {
     const ts = monthEnd(p.ts);

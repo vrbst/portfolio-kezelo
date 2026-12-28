@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { projectForecast, type ForecastAssumptions, type ForecastPoint } from "../lib/forecast";
+import { deflateResult, projectForecast, type ForecastAssumptions, type ForecastPoint } from "../lib/forecast";
 import { computePortfolio } from "../lib/portfolio";
 import type { Account, Instrument, Transaction } from "../lib/model";
 import { DAY, valueAt } from "./camera";
@@ -41,7 +41,7 @@ describe("futureLine", () => {
 
   it("a goal is a step on its day; its coupons stay in until then", () => {
     // January's 700 k coupon is withheld, 600 k more leaves with it on March 12.
-    const pay = { ts: new Date(2027, 2, 12).getTime(), month: 3, huf: 1_300_000, withheld: [{ month: 1, huf: 700_000 }] };
+    const pay = { ts: new Date(2027, 2, 12).getTime(), month: 3, huf: 1_300_000, kept: [0, 700_000, 700_000] };
     const real = (i: number) => START + i * 700_000 - (i >= 1 ? 700_000 : 0) - (i >= 3 ? 600_000 : 0);
     const line = futureLine(flat(real), [pay], NOW, START);
     const upTo = line.filter((p) => p.ts < pay.ts);
@@ -52,7 +52,7 @@ describe("futureLine", () => {
   });
 
   it("a payment due today, a horizon already behind and no points", () => {
-    const today = { ts: new Date(2026, 11, 28).getTime(), month: 0, huf: 500_000, withheld: [] };
+    const today = { ts: new Date(2026, 11, 28).getTime(), month: 0, huf: 500_000, kept: [] };
     const line = futureLine(flat(() => START - 500_000), [today], NOW, START);
     expect(line[0].real).toBe(START);
     expect(line[1].real).toBeCloseTo(START - 500_000, 0);
@@ -79,9 +79,18 @@ it("the engine's payouts put back exactly what it took out", () => {
   const goal = projectForecast(summary, a, [{ id: "goal:g", date: "2027-03-12", amountHuf: 900_000, couponCapHuf: 900_000, includeCoupons: true }], now);
   expect(goal.payouts).toHaveLength(1);
   expect(goal.payouts[0]).toMatchObject({ month: 3, huf: 900_000 });
-  expect(goal.payouts[0].withheld.map((w) => [w.month, Math.round(w.huf)])).toEqual([[1, 200_000]]);
-  const [x, y] = [without, goal].map((r) => futureLine(r.points, r.payouts, NOW, summary.totalValueHuf));
+  expect(goal.payouts[0].kept.map(Math.round)).toEqual([0, 200_000, 200_000]);
+  const line = (r: typeof goal) => futureLine(r.points, r.payouts, NOW, summary.totalValueHuf);
+  const [x, y] = [line(without), line(goal)];
   const day = (m: number, d: number) => new Date(2027, m - 1, d).getTime();
   for (const ts of [day(1, 20), day(2, 10), day(3, 11)]) expect(read(y, ts).real).toBeCloseTo(read(x, ts).real, 0);
   for (const ts of [day(3, 12), day(4, 20), day(9, 1)]) expect(read(x, ts).real - read(y, ts).real).toBeCloseTo(900_000, 0);
+  // In today's money too: a coupon kept for years is worth what that month's money is.
+  const long = { ...a, months: 72 };
+  const far = [{ id: "goal:g", date: "2032-06-10", amountHuf: 900_000, couponCapHuf: 900_000, includeCoupons: true }];
+  const [p, q] = [[], far].map((e) => line(deflateResult(projectForecast(summary, long, e, now), 0.1)));
+  for (const y0 of [2027, 2029, 2031]) {
+    const ts = monthEnd(new Date(y0, 5, 1).getTime());
+    expect(read(q, ts).real).toBeCloseTo(read(p, ts).real, 0);
+  }
 });

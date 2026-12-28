@@ -332,10 +332,13 @@ function Stage({
   };
 
   // One notch of the wheel = one scale; a touchpad's stream of events counts once.
+  // Where the page itself scrolls (narrow or low window) the wheel is for that.
   const wheelAt = useRef(0);
   useEffect(() => {
     const el = box.current!;
     const on = (e: WheelEvent) => {
+      const page = document.documentElement;
+      if (page.scrollHeight > page.clientHeight + 1) return;
       if (e.ctrlKey || Math.abs(e.deltaY) < 12 || Math.abs(e.deltaY) < Math.abs(e.deltaX)) return;
       const quiet = e.timeStamp - wheelAt.current > 260;
       wheelAt.current = e.timeStamp;

@@ -352,10 +352,10 @@ export interface ForecastPayout {
   ts: number;
   /** Index of the first point without it. */
   month: number;
-  /** All that leaves, the withheld coupons included. */
+  /** All that leaves, the coupons kept for it included. */
   huf: number;
-  /** Coupons kept for it, already missing from the points from `month` on. */
-  withheld: { month: number; huf: number }[];
+  /** Per month before `month`: the coupons kept for it so far, missing from that point. */
+  kept: number[];
 }
 
 export interface ForecastResult {
@@ -593,7 +593,7 @@ function prepareProjection(
     const matures =
       Number.isFinite(leg.maturityMs) && leg.maturityMs > nowDayMs;
     const matIdx = matures ? index.get(monthKey(leg.maturityMs)) : undefined;
-    if (matIdx != null && leg.leaves) payouts.push({ ts: leg.maturityMs, month: matIdx, huf: leg.face, withheld: [] });
+    if (matIdx != null && leg.leaves) payouts.push({ ts: leg.maturityMs, month: matIdx, huf: leg.face, kept: [] });
     if (matIdx != null && !leg.leaves) {
       (rolls.has(leg.key) ? bondRoll : bondIncome)[matIdx] += leg.face;
       maturityHuf += leg.face;
@@ -631,9 +631,10 @@ function prepareProjection(
     // is paid by the bond leg itself (see bondLegs), not the liquid part.
     const due = e.bondSale ? 0 : Math.max(0, e.amountHuf - (claimed.get(e.id) ?? 0));
     expense[i] += due;
-    const kept = withheld.get(e.id) ?? [];
-    const huf = due + kept.reduce((s, w) => s + w.huf, 0);
-    if (huf > 0) payouts.push({ ts: ms, month: i, huf, withheld: kept });
+    const coupons = withheld.get(e.id) ?? [];
+    const upTo = (m: number) => coupons.reduce((s, c) => (c.month <= m ? s + c.huf : s), 0);
+    const huf = due + upTo(i);
+    if (huf > 0) payouts.push({ ts: ms, month: i, huf, kept: coupons.length ? Array.from({ length: i }, (_, m) => upTo(m)) : [] });
     expenseHuf += e.amountHuf;
     const goal = e.id.startsWith("goal:");
     events.push({
@@ -1021,10 +1022,7 @@ export function deflateResult(
       contributed: p.contributed / f,
     };
   });
-  const payouts = result.payouts.map((p) => {
-    const f = factor(p.month);
-    return { ...p, huf: p.huf / f, withheld: p.withheld.map((w) => ({ ...w, huf: w.huf / f })) };
-  });
+  const payouts = result.payouts.map((p) => ({ ...p, huf: p.huf / factor(p.month), kept: p.kept.map((v, i) => v / factor(i)) }));
   const dist = result.dist?.map((d, i) => {
     const f = factor(i);
     return d.map((v) => v / f);

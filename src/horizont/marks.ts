@@ -50,15 +50,22 @@ const RANK: Record<MarkKind, number> = { target: 0, goal: 1, tbsz: 2, maturity: 
 /** Marks closer than `gap` px become one; goals and the target get a label where `labelGap` px are free. */
 export function clusterMarks(marks: Mark[], xOf: (ts: number) => number, x1: number, gap = 26, labelGap = 96): Cluster[] {
   const out: Cluster[] = [];
+  let start = 0; // where the last cluster's first mark is
   for (const m of marks) {
     const x = xOf(m.ts);
     if (x < 0 || x > x1) continue;
     const last = out[out.length - 1];
-    if (last && x - xOf(last.ts) < gap) {
+    if (last && x - start < gap) {
       last.marks.push(m);
       // The cluster stands at its most important member.
-      if (RANK[m.kind] < RANK[last.kind]) last.kind = m.kind;
-    } else out.push({ id: m.id, ts: m.ts, kind: m.kind, marks: [m], label: false });
+      if (RANK[m.kind] < RANK[last.kind]) {
+        last.kind = m.kind;
+        last.ts = m.ts;
+      }
+    } else {
+      start = x;
+      out.push({ id: m.id, ts: m.ts, kind: m.kind, marks: [m], label: false });
+    }
   }
   let free = -Infinity;
   for (const c of out) {
