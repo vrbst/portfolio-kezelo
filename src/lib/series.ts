@@ -393,7 +393,7 @@ export interface DayChange {
 
 /** One component of the daily move (HUF), for the hero card's popup. */
 export interface DayBreakdownItem {
-  kind: "fx" | "price" | "bond" | "other";
+  kind: "fx" | "price" | "bond" | "trade" | "other";
   label: string;
   /** HUF contribution to the day's move. */
   abs: number;
@@ -415,6 +415,20 @@ function holdingValues(s: PortfolioSummary): Map<string, number> {
   return out;
 }
 
+const TRADE_LABEL: Partial<Record<Transaction["type"], string>> = {
+  buy: "Vétel",
+  sell: "Eladás",
+  interest: "Kamat",
+  dividend: "Osztalék",
+  redemption: "Lejárat",
+};
+
+/** "Eladás: D270217"; several kinds in one day: "Vétel, eladás: …". */
+function tradeLabel(txs: Transaction[], name: string): string {
+  const kinds = [...new Set(txs.map((t) => TRADE_LABEL[t.type] ?? "Egyéb tétel"))];
+  return `${kinds.map((k, i) => (i ? k.toLowerCase() : k)).join(", ")}: ${name}`;
+}
+
 /**
  * Splits the daily move into its drivers by re-marking TODAY's holdings step by
  * step, from yesterday's marks to today's:
@@ -422,8 +436,9 @@ function holdingValues(s: PortfolioSummary): Map<string, number> {
  *   → valued now            (bond accrual: the day's interest)
  *   → today's prices        (security price moves, per instrument)
  *   → today's FX            (currency moves on securities and cash).
- * Whatever the re-marking doesn't explain (today's trades, dividends, fees…)
- * is the "other" line, so the items always add up to `total`.
+ * Today's own trades and payments come next, one line per security: what the
+ * booking itself changed (a T-bill sold below its accreted value, a buy's fee,
+ * a coupon). Whatever is still unexplained is the "other" line, so the items always add up to `total`.
  */
 export function dayChangeBreakdown(
   accounts: Account[],
@@ -533,6 +548,20 @@ export function dayChangeBreakdown(
       abs: bondAbs,
       pct: bondBase > 0 ? bondAbs / bondBase : undefined,
     });
+  // Today's bookings per security: yesterday's marks with and without them
+  // (invested money netted out, so the cash of a sale is not a loss).
+  const net = (s: PortfolioSummary) => s.totalValueHuf - s.netDepositedHuf;
+  const booked = new Map<string, Transaction[]>();
+  for (const t of transactions)
+    if (t.instrumentKey && Date.parse(t.date) > prevEnd.getTime() && Date.parse(t.date) <= now.getTime())
+      booked.set(t.instrumentKey, [...(booked.get(t.instrumentKey) ?? []), t]);
+  for (const [key, txs] of booked) {
+    const without = computePortfolio(accounts, transactions.filter((t) => !txs.includes(t)), instMap, prevPrices, prevFx, prevEnd);
+    const abs = net(a) - net(without);
+    if (Math.abs(abs) < 1) continue;
+    const inst = instMap.get(key);
+    items.push({ kind: "trade", label: tradeLabel(txs, inst?.ticker || inst?.name || key), abs });
+  }
   const explained = items.reduce((s, it) => s + it.abs, 0);
   const rest = total - explained;
   if (Math.abs(rest) >= 1)

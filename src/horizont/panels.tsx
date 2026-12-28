@@ -2,13 +2,13 @@ import { useMemo, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import PrivateText from "../components/PrivateText";
 import { categorizeAlerts } from "../lib/alerts";
-import { localDayMs, todayLocal } from "../lib/day";
-import { formatMoney, formatPercent } from "../lib/format";
+import { localDayMs, todayLocal, toLocalDay } from "../lib/day";
+import { formatMoney, formatNumber, formatPercent } from "../lib/format";
 import { latestConfig } from "../lib/glidePath";
 import { effectiveMonthLabel } from "../lib/goals";
 import { useHeadline, useLiveHeadline } from "../lib/headline";
 import { OFFER_MIN_HUF } from "../lib/leftover";
-import { bondCashflowForecast } from "../lib/portfolio";
+import { BOND_TYPES, bondCashflowForecast, consolidatedHoldings } from "../lib/portfolio";
 import { suggestionText } from "../lib/rebalance";
 import {
   useActiveAlerts,
@@ -122,7 +122,67 @@ export function TodayPanel() {
           </ul>
         </Block>
       )}
+      <Holdings />
     </>
+  );
+}
+
+/** What is held: price with today's move, quantity (bonds: face value) and worth. */
+function Holdings() {
+  const summary = usePortfolioSummary();
+  const quotes = usePortfolio((s) => s.liveQuotes);
+  const eur = usePortfolio((s) => s.fx["EUR"]);
+  const today = useToday();
+  const rows = useMemo(() => [...consolidatedHoldings(summary)].sort((a, b) => b.marketValueHuf - a.marketValueHuf), [summary]);
+  if (!rows.length) return null;
+  return (
+    <Block
+      title="Eszközeid"
+      more={
+        eur ? (
+          <span className="hz-rate" data-privacy="public">
+            1 € = {formatNumber(eur, 2)} Ft
+          </span>
+        ) : undefined
+      }
+    >
+      <ul className="hz-held">
+        {rows.map((h) => {
+          const bond = !!h.instrument && BOND_TYPES.has(h.instrument.type);
+          const q = quotes[h.instrumentKey];
+          // On a closed day the last move is not today's.
+          const move = q?.prevClose && (q.marketTime == null || toLocalDay(q.marketTime) === today) ? q.price / q.prevClose - 1 : null;
+          return (
+            <li key={h.instrumentKey}>
+              <p>
+                <span>{h.instrument?.ticker || h.instrument?.name || h.instrumentKey}</span>
+                <span className="num">
+                  <Huf n={h.marketValueHuf} />
+                </span>
+              </p>
+              <small>
+                {bond ? (
+                  <span>
+                    névérték <Huf n={h.quantity} />
+                  </span>
+                ) : (
+                  <>
+                    <span>
+                      <span className="amt">{formatNumber(h.quantity, 4)} db</span>
+                      {h.currentPrice != null && <span data-privacy="public"> × {formatMoney(h.currentPrice, h.currency, { decimals: 2 })}</span>}
+                    </span>
+                    {move != null && <span data-dir={Math.abs(move) < 0.00005 ? undefined : move > 0 ? "up" : "down"}>{formatPercent(move)}</span>}
+                  </>
+                )}
+              </small>
+            </li>
+          );
+        })}
+      </ul>
+      <Link className="hz-more" to="/accounts">
+        Számlák és részletek
+      </Link>
+    </Block>
   );
 }
 

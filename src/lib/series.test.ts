@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Account, Instrument, Transaction } from "./model";
+import { computePortfolio } from "./portfolio";
 import { buildValueSeries, dayChangeBreakdown, eurDayPct, liveDayOverrides } from "./series";
 
 // Invented sample data: a Lightyear account with 10 units of a EUR ETF and
@@ -56,6 +57,48 @@ describe("dayChangeBreakdown", () => {
     expect(items).toEqual([
       expect.objectContaining({ kind: "other", abs: -500 }),
     ]);
+  });
+});
+
+describe("dayChangeBreakdown — today's own bookings", () => {
+  const TB: Instrument = { key: "tb", name: "Diszkont Kincstárjegy D270101", type: "tbill", currency: "HUF", maturity: "2027-01-01" };
+  const tk: Account = { id: "tk", name: "Kincstár", provider: "allamkincstar", kind: "treasury", currency: "HUF" };
+  const at = (m: number, d: number, h = 0) => new Date(2026, m - 1, d, h);
+  const base = { accountId: "tk", currency: "HUF" } as const;
+  const bought: Transaction[] = [
+    { ...base, id: "1", date: at(1, 5).toISOString(), type: "deposit", grossAmount: 960_000, netAmount: 960_000 },
+    { ...base, id: "2", date: at(1, 5).toISOString(), type: "buy", instrumentKey: "tb", quantity: 1_000_000, pricePerUnit: 0.96, grossAmount: 960_000, netAmount: -960_000 },
+  ];
+  const now = at(9, 29, 12); // a Tuesday, before the bonds' cutoff
+  const run = (extra: Transaction[]) => {
+    const txs = [...bought, ...extra];
+    const map = new Map([["tb", TB]]);
+    const net = (list: Transaction[], when: Date) => {
+      const s = computePortfolio([tk], list, map, new Map(), {}, when);
+      return s.totalValueHuf - s.netDepositedHuf;
+    };
+    const total = net(txs, now) - net(bought, new Date(2026, 8, 28, 23, 59, 59, 999));
+    return { total, items: dayChangeBreakdown([tk], txs, map, new Map(), {}, null, "2026-09-28", {}, total, now) };
+  };
+
+  it("names a T-bill sold below its accreted value instead of calling it a fee", () => {
+    const half = computePortfolio([tk], bought, new Map([["tb", TB]]), new Map(), {}, new Date(2026, 8, 28, 23, 59, 59, 999)).totalValueHuf / 2;
+    const got = Math.round(half) - 279;
+    const { total, items } = run([
+      { ...base, id: "3", date: at(9, 29).toISOString(), type: "sell", instrumentKey: "tb", quantity: 500_000, grossAmount: got, netAmount: got },
+      { ...base, id: "4", date: at(9, 29).toISOString(), type: "withdrawal", grossAmount: got, netAmount: -got },
+    ]);
+    const sale = items.find((i) => i.kind === "trade");
+    expect(sale?.label).toBe("Eladás: Diszkont Kincstárjegy D270101");
+    expect(sale?.abs).toBeCloseTo(-279, -1);
+    expect(items.some((i) => i.kind === "other")).toBe(false);
+    expect(items.reduce((s, i) => s + i.abs, 0)).toBeCloseTo(total, 0);
+  });
+
+  it("adds no line for a deposit or without bookings", () => {
+    expect(run([]).items.some((i) => i.kind === "trade")).toBe(false);
+    const { items } = run([{ ...base, id: "3", date: at(9, 29).toISOString(), type: "deposit", grossAmount: 5_000, netAmount: 5_000 }]);
+    expect(items.some((i) => i.kind === "trade" || i.kind === "other")).toBe(false);
   });
 });
 
