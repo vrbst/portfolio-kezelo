@@ -153,7 +153,7 @@ export function redemptionHuf(bond: BondTerms | undefined, face: number): number
   return face * (1 + (accrued ?? 0));
 }
 
-function fixedBondAccrued(
+export function fixedBondAccrued(
   bond: BondTerms | undefined,
   nowMs: number,
 ): number | undefined {

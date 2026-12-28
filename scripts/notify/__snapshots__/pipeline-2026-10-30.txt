@@ -106,12 +106,12 @@ TBSZ-adó: −312 020 Ft
 Havi megtakarítás: 200 000 Ft, évente az inflációval nő
 Hozam: 6,0%
 
-+1 év: <b>9,56 M Ft</b>
-   valószínű sáv 8,33 M Ft – 10,91 M Ft
-+5 év: <b>20,65 M Ft</b>
++1 év: <b>9,59 M Ft</b>
+   valószínű sáv 8,36 M Ft – 10,94 M Ft
++5 év: <b>20,64 M Ft</b>
    valószínű sáv 17,20 M Ft – 24,77 M Ft
-+10 év: <b>36,09 M Ft</b>
-   valószínű sáv 29,06 M Ft – 46,17 M Ft
++10 év: <b>36,10 M Ft</b>
+   valószínű sáv 29,05 M Ft – 46,18 M Ft
 
 ==== /terv ====
 💶 <b>Havi terv – 2026. november</b> (200 000 Ft)

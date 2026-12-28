@@ -4,6 +4,7 @@ import { isInternalTransfer, toHuf, couponAmountHuf, couponAt, hasCouponTerms, r
 import { touchPref } from "./prefs";
 import { effectiveMonth, effectiveMonthKey } from "./goals";
 import { couponId, splitAmongGoals } from "./incomeClaims";
+import { bondValuationMs, fixedBondAccrued } from "./bonds";
 import { localDayMs } from "./day";
 import { loadRefills, quantityAfterSales, refillExpensesWith, type PlannedSale } from "./refillStore";
 import type { OutlookFile } from "./outlook";
@@ -29,8 +30,11 @@ import { latestConfig, loadGlideVersions } from "./glidePath";
 //   • bond leg    — the CURRENT bond holdings. Each bond's value moves linearly
 //     from its present value ("carry") to its FACE value at maturity, so the
 //     remaining accretion yield (e.g. a discount T-bill's discount→par gain)
-//     is earned smoothly instead of in one step. Coupons are booked as income
-//     when paid; at maturity the face value is credited to the target pot.
+//     is earned smoothly instead of in one step. A coupon bond's interest
+//     builds up daily in its value and drops out when the coupon is paid: the
+//     carry already holds the running coupon's accrued part, so a coupon must
+//     not count as new money in full. Coupons are booked as income when paid;
+//     at maturity the face value is credited to the target pot.
 //   • side pot    — proceeds when they are not routed into growth: rolled into
 //     new bonds at a fixed rate, or kept as idle cash.
 // With a glide path (`plan`, see forecastPlan.ts) the path decides: new money
@@ -391,7 +395,12 @@ export interface ForecastResult {
 interface BondLeg {
   key: string;
   carry0: number;
+  /** Interest accrued by a day (HUF), part of the value until its coupon pays it. 0 without a coupon schedule. */
+  accrued: (ms: number) => number;
+  /** The accrued interest inside carry0. */
+  accrued0: number;
   maturityMs: number;
+  /** What the value without its accrued interest gets to by maturityMs. */
   face: number;
   coupons: { ms: number; huf: number; id: string }[];
   /** The part sold on maturityMs for a withdrawal: its value leaves, nothing is paid in. */
@@ -399,7 +408,11 @@ interface BondLeg {
 }
 
 /** Current bond holdings as carry + future coupon/maturity schedule. */
-function bondLegs(summary: PortfolioSummary, nowMs: number, sales: PlannedSale[] = []): BondLeg[] {
+function bondLegs(summary: PortfolioSummary, now: Date, sales: PlannedSale[] = []): BondLeg[] {
+  const nowMs = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  // The day the holdings are valued for: from the afternoon on (and at weekends)
+  // the next settlement day, not today.
+  const valuedMs = bondValuationMs(now.getTime());
   const legs: BondLeg[] = [];
   for (const acc of summary.accounts) {
     for (const h of acc.holdings) {
@@ -411,6 +424,9 @@ function bondLegs(summary: PortfolioSummary, nowMs: number, sales: PlannedSale[]
 
       const coupons: { ms: number; huf: number; id: string }[] = [];
       const first = parseDayMs(bond?.firstCouponDate);
+      const paysCoupons = inst.type !== "tbill" && Number.isFinite(first) && hasCouponTerms(bond);
+      const accruedOn = (quantity: number) => (ms: number) =>
+        paysCoupons ? quantity * (fixedBondAccrued(bond, ms) ?? 0) : 0;
       if (Number.isFinite(first) && hasCouponTerms(bond)) {
         const interval =
           bond.couponIntervalMonths && bond.couponIntervalMonths > 0
@@ -420,7 +436,9 @@ function bondLegs(summary: PortfolioSummary, nowMs: number, sales: PlannedSale[]
           const cur = couponAt(first, interval, k);
           if (!Number.isFinite(cur)) break;
           if (Number.isFinite(matMs) && cur > matMs) break;
-          if (cur > nowMs) {
+          // Valued past the coupon day already: that coupon is in the cash
+          // (booked or presumed). The maturity's own stays in the value.
+          if (cur > nowMs && (cur > valuedMs || cur === matMs)) {
             const day = toLocalDay(cur);
             const huf = couponAmountHuf(
               bond,
@@ -433,7 +451,7 @@ function bondLegs(summary: PortfolioSummary, nowMs: number, sales: PlannedSale[]
       }
 
       // Planned sales of this holding: each sold part is a leg of its own that
-      // keeps its value until the sale day and then leaves the portfolio.
+      // earns until the sale day and then leaves the portfolio.
       const carry = h.marketValueHuf ?? 0;
       let soldShare = 0;
       for (const s of sales) {
@@ -443,11 +461,15 @@ function bondLegs(summary: PortfolioSummary, nowMs: number, sales: PlannedSale[]
         if (!(share > 0)) continue;
         soldShare += share;
         const saleMs = Math.max(parseDayMs(s.day), nowMs + 1);
+        const accrued = accruedOn(face * share);
+        const accrued0 = accrued(valuedMs);
         legs.push({
           key: inst.key,
           carry0: carry * share,
+          accrued,
+          accrued0,
           maturityMs: saleMs,
-          face: carry * share,
+          face: carry * share - accrued0,
           coupons: [],
           leaves: true,
         });
@@ -455,9 +477,12 @@ function bondLegs(summary: PortfolioSummary, nowMs: number, sales: PlannedSale[]
       const keptFace = Number.isFinite(matMs)
         ? quantityAfterSales(inst.key, acc.account?.id ?? "", face, toLocalDay(matMs), sales)
         : face;
+      const accrued = accruedOn(face * (1 - soldShare));
       legs.push({
         key: inst.key,
         carry0: carry * (1 - soldShare),
+        accrued,
+        accrued0: accrued(valuedMs),
         maturityMs: matMs,
         face: redemptionHuf(bond, keptFace),
         coupons,
@@ -526,9 +551,10 @@ function prepareProjection(
   }
   const zeros = () => new Array<number>(months + 1).fill(0);
 
+  const valuedMs = bondValuationMs(now.getTime());
   const legs = bondLegs(
     summary,
-    nowDayMs,
+    now,
     expenses.flatMap((e) => (e.bondSale ? [e.bondSale] : [])),
   );
   const bondValue0 = legs.reduce((s, l) => s + l.carry0, 0);
@@ -593,7 +619,7 @@ function prepareProjection(
     const matures =
       Number.isFinite(leg.maturityMs) && leg.maturityMs > nowDayMs;
     const matIdx = matures ? index.get(monthKey(leg.maturityMs)) : undefined;
-    if (matIdx != null && leg.leaves) payouts.push({ ts: leg.maturityMs, month: matIdx, huf: leg.face, kept: [] });
+    if (matIdx != null && leg.leaves) payouts.push({ ts: leg.maturityMs, month: matIdx, huf: leg.face + leg.accrued(leg.maturityMs), kept: [] });
     if (matIdx != null && !leg.leaves) {
       (rolls.has(leg.key) ? bondRoll : bondIncome)[matIdx] += leg.face;
       maturityHuf += leg.face;
@@ -605,10 +631,15 @@ function prepareProjection(
     // Held value per month until the maturity month (then paid out as face).
     const span = matures ? leg.maturityMs - nowDayMs : 0;
     const lastHeld = matIdx != null ? matIdx - 1 : months;
+    const clean0 = leg.carry0 - leg.accrued0;
     for (let i = 0; i <= lastHeld; i++) {
       const f =
         span > 0 ? Math.min(1, Math.max(0, (ts[i] - nowDayMs) / span)) : 0;
-      bondValue[i] += leg.carry0 + (leg.face - leg.carry0) * f;
+      // The point has all of month i's coupons in it, so the interest accrued
+      // is that of the month's last day (for this month: from now, never less).
+      const d = new Date(ts[i]);
+      const last = Math.max(valuedMs, new Date(d.getFullYear(), d.getMonth() + 1, 0).getTime());
+      bondValue[i] += clean0 + (leg.face - clean0) * f + leg.accrued(last);
     }
   }
   for (const [i, face] of maturityByMonth)
