@@ -16,7 +16,7 @@ export interface View {
 
 /** The window of a scale; never shows more past than there is data for. */
 export function viewFor(scale: Scale, now: number, firstTs: number, endTs: number): View {
-  const future = scale === "ma" ? 14 * DAY : scale === "honap" ? 62 * DAY : scale === "ev" ? 380 * DAY : Math.max(400 * DAY, endTs - now);
+  const future = scale === "ma" ? 14 * DAY : scale === "honap" ? 62 * DAY : scale === "ev" ? 380 * DAY : Math.max(400 * DAY, (endTs - now) * 1.06); // room for the target's mark
   const wanted = scale === "ma" ? 30 * DAY : scale === "honap" ? 92 * DAY : scale === "ev" ? 365 * DAY : future * 0.6;
   // At least a tenth of the window stays past, so "now" never sticks to the edge.
   const past = Math.max(future / 9, Math.min(wanted, now - firstTs));

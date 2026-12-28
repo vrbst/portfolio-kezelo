@@ -6,10 +6,15 @@ const NOW = new Date(2026, 9, 14, 10).getTime();
 const day = (y: number, m: number, d: number) => new Date(y, m - 1, d).getTime();
 
 describe("the window of a scale", () => {
-  it("reaches the forecast's end on the longest scale", () => {
-    const end = day(2036, 10, 1);
-    const v = viewFor("palya", NOW, day(2015, 1, 1), end);
-    expect(NOW - v.span * v.nowAt + v.span).toBeCloseTo(end, -3);
+  it("shows the target at the forecast's end on the longest scale, on a phone too", () => {
+    for (const end of [day(2028, 3, 31), day(2036, 10, 1), day(2056, 10, 1)])
+      for (const width of [330, 900]) {
+        const v = viewFor("palya", NOW, day(2015, 1, 1), end);
+        const xOf = (ts: number) => ((ts - NOW) / v.span + v.nowAt) * width;
+        const c = clusterMarks([{ id: "target", ts: end, kind: "target", title: "Célösszeg" }], xOf, width - 8);
+        expect(c.map((x) => x.id)).toEqual(["target"]);
+        expect(xOf(end)).toBeGreaterThan(width * 0.9);
+      }
   });
   it("does not show years without data, but keeps now off the edge", () => {
     const first = NOW - 60 * DAY;
@@ -71,10 +76,16 @@ describe("marks", () => {
   it("close ones stand together under the most important kind, none is lost", () => {
     const m = (id: string, ts: number, kind: Mark["kind"]): Mark => ({ id, ts, kind, title: id });
     const c = clusterMarks([m("c1", 100, "coupon"), m("g1", 110, "goal"), m("g2", 150, "goal"), m("c2", 400, "coupon"), m("out", 900, "goal")], (ts) => ts, 800);
-    expect(c.map((x) => [x.kind, x.marks.map((k) => k.id), x.label])).toEqual([
-      ["goal", ["g1", "c1"], true],
-      ["goal", ["g2"], false],
-      ["coupon", ["c2"], false],
+    // It stands on the day of that most important one, where the line steps.
+    expect(c.map((x) => [x.kind, x.ts, x.marks.map((k) => k.id), x.label])).toEqual([
+      ["goal", 110, ["g1", "c1"], true],
+      ["goal", 150, ["g2"], false],
+      ["coupon", 400, ["c2"], false],
     ]);
+  });
+  it("a group never grows past the gap by moving to a later member", () => {
+    const m = (id: string, ts: number, kind: Mark["kind"]): Mark => ({ id, ts, kind, title: id });
+    const c = clusterMarks([m("c1", 100, "coupon"), m("g1", 120, "goal"), m("c2", 140, "coupon")], (ts) => ts, 800);
+    expect(c.map((x) => x.marks.map((k) => k.id))).toEqual([["g1", "c1"], ["c2"]]);
   });
 });

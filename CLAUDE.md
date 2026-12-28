@@ -151,6 +151,8 @@
   (Ma, Hónap, Év, Pálya), mindegyik egy kérdésre válaszol. Csak olvas: szerkeszteni a klasszikus oldalakon lehet, oda linkel.
 - Saját számítása nincs: a közös horgokat és a `projectFromSettings`-et hívja (e2e teszt veti össze az Előrejelzés oldallal). A háttérmunka
   (betöltés, szinkron, árfrissítés, teendő-előzmény) közös: `src/lib/useAppRuntime.ts`, az `App.tsx` is ezt használja.
+- **A havi előrejelzésből napi vonalat a `futureLine.ts` rajzol:** a motor i-edik pontja a teljes hónapot tartalmazza (a hónap elejére bélyegezve), ezért a hónap végén áll;
+  a sáv a tényleges napok négyzetgyökével nyílik; a cél / kiadás a saját napján lépcső (`ForecastResult.payouts`), addig a célhoz félretett kupon is benne van.
 - **A vászonra személyes összeg vagy célnév nem kerülhet** (az adatvédelmi mód csak a DOM-ot takarja ki): ezek HTML-ben, `.amt` / `.priv` jelöléssel.
 - **Teljesítmény:** a vászon csak mozgás közben rajzol (e2e teszt: nyugalomban nulla rajzolás), CSS-ben csak `transform` és `opacity` animálható, nincs
   `backdrop-filter`. Lassú gépen mozgás közben felezi a felbontást. Az előrejelzés üresjáratban fut (`requestIdleCallback`).

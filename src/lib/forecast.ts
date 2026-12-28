@@ -343,8 +343,25 @@ export interface ForecastEvent {
   huf: number;
 }
 
+/**
+ * Money leaving on a known day. The month points already have it taken out (the
+ * goal's coupons even earlier, when they arrive); this says when it really goes.
+ */
+export interface ForecastPayout {
+  /** The day it leaves (local midnight). */
+  ts: number;
+  /** Index of the first point without it. */
+  month: number;
+  /** All that leaves, the coupons kept for it included. */
+  huf: number;
+  /** Per month before `month`: the coupons kept for it so far, missing from that point. */
+  kept: number[];
+}
+
 export interface ForecastResult {
   points: ForecastPoint[];
+  /** The one-off payments within the horizon (goals, expenses, bond sales). */
+  payouts: ForecastPayout[];
   /** Value now (t0), all scenarios equal. */
   startValueHuf: number;
   /** Sum of bond coupons within the horizon (HUF). */
@@ -476,6 +493,7 @@ interface ProjectionPrep {
   /** Month i → recurring withdrawal taken. */
   withdrawal: number[];
   events: ForecastEvent[];
+  payouts: ForecastPayout[];
   couponHuf: number;
   goalCouponHuf: number;
   maturityHuf: number;
@@ -536,6 +554,7 @@ function prepareProjection(
     .filter(({ e, ms }) => (e.couponCapHuf ?? 0) > 0 && Number.isFinite(ms) && ms >= nowDayMs);
   const pickedAll = new Set(expenses.flatMap((e) => e.couponIds ?? []));
   const claimed = new Map<string, number>();
+  const withheld = new Map<string, { month: number; huf: number }[]>();
   const room = (e: PlannedExpense) =>
     Math.max(0, (e.couponCapHuf ?? 0) - (claimed.get(e.id) ?? 0));
   const goalCoupon = zeros();
@@ -561,6 +580,7 @@ function prepareProjection(
     for (const [id, huf] of shares) {
       if (!(huf > 0)) continue;
       claimed.set(id, (claimed.get(id) ?? 0) + huf);
+      withheld.set(id, [...(withheld.get(id) ?? []), { month: i, huf }]);
       toGoals += huf;
     }
     bondIncome[i] += c.huf - toGoals;
@@ -568,10 +588,12 @@ function prepareProjection(
     goalCouponHuf += toGoals;
     couponHuf += c.huf;
   }
+  const payouts: ForecastPayout[] = [];
   for (const leg of legs) {
     const matures =
       Number.isFinite(leg.maturityMs) && leg.maturityMs > nowDayMs;
     const matIdx = matures ? index.get(monthKey(leg.maturityMs)) : undefined;
+    if (matIdx != null && leg.leaves) payouts.push({ ts: leg.maturityMs, month: matIdx, huf: leg.face, kept: [] });
     if (matIdx != null && !leg.leaves) {
       (rolls.has(leg.key) ? bondRoll : bondIncome)[matIdx] += leg.face;
       maturityHuf += leg.face;
@@ -609,6 +631,10 @@ function prepareProjection(
     // is paid by the bond leg itself (see bondLegs), not the liquid part.
     const due = e.bondSale ? 0 : Math.max(0, e.amountHuf - (claimed.get(e.id) ?? 0));
     expense[i] += due;
+    const coupons = withheld.get(e.id) ?? [];
+    const upTo = (m: number) => coupons.reduce((s, c) => (c.month <= m ? s + c.huf : s), 0);
+    const huf = due + upTo(i);
+    if (huf > 0) payouts.push({ ts: ms, month: i, huf, kept: coupons.length ? Array.from({ length: i }, (_, m) => upTo(m)) : [] });
     expenseHuf += e.amountHuf;
     const goal = e.id.startsWith("goal:");
     events.push({
@@ -668,6 +694,7 @@ function prepareProjection(
     saving,
     withdrawal,
     events,
+    payouts,
     couponHuf,
     goalCouponHuf,
     maturityHuf,
@@ -797,6 +824,7 @@ function resultShell(p: ProjectionPrep) {
     expenseHuf: p.expenseHuf,
     withdrawalHuf: p.withdrawalHuf,
     events: p.events,
+    payouts: p.payouts,
   };
 }
 
@@ -994,11 +1022,12 @@ export function deflateResult(
       contributed: p.contributed / f,
     };
   });
+  const payouts = result.payouts.map((p) => ({ ...p, huf: p.huf / factor(p.month), kept: p.kept.map((v, i) => v / factor(i)) }));
   const dist = result.dist?.map((d, i) => {
     const f = factor(i);
     return d.map((v) => v / f);
   });
-  return { ...result, points, dist };
+  return { ...result, points, payouts, dist };
 }
 
 // ---------------------------------------------------------------------------

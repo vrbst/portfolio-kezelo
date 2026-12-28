@@ -6,6 +6,9 @@ import { useRemoteCashflow } from "./useRemoteCashflow";
 /** Re-fetch live prices at most this often when refreshing on tab focus. */
 const REFRESH_MS = 5 * 60 * 1000;
 
+/** The start-up runs once per page load, not again when the user changes shells. */
+const started = { load: false, cloud: false };
+
 /**
  * Everything the app does in the background while it is open: loading, cloud
  * pull, feeds, price polling, alert history, privacy class. Shared by the two
@@ -24,7 +27,9 @@ export function useAppRuntime(): boolean {
   const alertsReadiness = useAlertsReadiness();
 
   useEffect(() => {
-    load();
+    if (started.load) return;
+    started.load = true;
+    void load();
   }, [load]);
 
   useRemoteCashflow();
@@ -33,7 +38,8 @@ export function useAppRuntime(): boolean {
   // Once local data is loaded, pull from the cloud if it has a newer copy, and
   // fetch the daily chart history for every held security.
   useEffect(() => {
-    if (loaded) {
+    if (loaded && !started.cloud) {
+      started.cloud = true;
       void startupSync();
       void refreshHistory();
     }

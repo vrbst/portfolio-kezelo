@@ -39,6 +39,32 @@ test("the forecast is the Forecast page's own number", async ({ page }) => {
   await expect(page.getByTestId("forecast-answer")).toContainText(`kb. ${here}`);
 });
 
+test("changing between the two interfaces does not start the app again", async ({ page }) => {
+  await open(page);
+  const again: string[] = [];
+  page.on("request", (r) => /(prices|history)\.json/.test(r.url()) && again.push(r.url()));
+  await page.getByRole("link", { name: "Klasszikus nézet" }).click();
+  await expect(page.getByRole("heading", { name: "Áttekintés" }).first()).toBeVisible();
+  await page.waitForTimeout(1000);
+  expect(again).toEqual([]);
+});
+
+test("the wheel zooms only where the page itself does not scroll", async ({ page }) => {
+  const wheel = async () => {
+    const box = (await page.getByRole("slider").boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.wheel(0, 120);
+    await page.waitForTimeout(400);
+  };
+  await page.setViewportSize({ width: 1366, height: 600 });
+  await open(page);
+  await wheel();
+  await expect(page.getByRole("tab", { name: "Ma" })).toHaveAttribute("aria-selected", "true");
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await wheel();
+  await expect(page.getByRole("tab", { name: "Hónap" })).toHaveAttribute("aria-selected", "true");
+});
+
 test("reading a day off the curve stays until the pointer leaves", async ({ page }) => {
   await open(page);
   await page.getByRole("tab", { name: "Pálya" }).click();
