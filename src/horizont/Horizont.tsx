@@ -15,9 +15,10 @@ import type { ValuePoint } from "../lib/series";
 import { usePlannedSales, usePortfolio, usePortfolioSummary, useSavingsGoals, useValueSeries } from "../lib/store";
 import { useAppRuntime } from "../lib/useAppRuntime";
 import { DAY, SCALES, valueAt, viewFor, type Scale } from "./camera";
+import { futureLine } from "./futureLine";
 import { buildMarks, clusterMarks, type Cluster } from "./marks";
 import { MonthPanel, PathPanel, TodayPanel, YearPanel } from "./panels";
-import { Scene, type FuturePoint, type Geometry, type PastPoint, type Rgb } from "./scene";
+import { Scene, type Geometry, type PastPoint, type Rgb } from "./scene";
 import { useProjection } from "./useProjection";
 
 const INFO: Record<Scale, { name: string; question: string; tint: Rgb }> = {
@@ -176,23 +177,22 @@ function Stage({
 
   // "Now" moves on when new data comes in, not in between.
   const { past, now } = useMemo(() => pastUntilNow(series, held.total), [series, held.total]);
-  const future = useMemo<FuturePoint[]>(() => {
-    if (!projection) return [];
-    const ahead = projection.points.filter((p) => p.ts > now + DAY);
-    return [{ ts: now, pess: held.total, real: held.total, opt: held.total }, ...ahead];
-  }, [projection, now, held.total]);
+  const future = useMemo(
+    () => (projection ? futureLine(projection.points, projection.payouts, now, held.total) : []),
+    [projection, now, held.total],
+  );
+  const endTs = future[future.length - 1]?.ts ?? now + 5 * 365 * DAY;
   const marks = useMemo(
     () =>
       buildMarks({
         goals,
         cashflows: futureBondCashflows(summary, new Date(now), transactions, sales),
         events: upcomingEvents(summary, new Date(now), transactions),
-        target: projection && projection.targetHuf > 0 ? { ts: projection.end.ts, huf: projection.targetHuf } : undefined,
+        target: projection && projection.targetHuf > 0 ? { ts: endTs, huf: projection.targetHuf } : undefined,
         now,
       }),
-    [goals, summary, now, transactions, sales, projection],
+    [goals, summary, now, transactions, sales, projection, endTs],
   );
-  const endTs = projection?.end.ts ?? now + 5 * 365 * DAY;
   const view = useMemo(() => viewFor(scale, now, past[0]?.ts ?? now, endTs), [scale, now, past, endTs]);
 
   const box = useRef<HTMLDivElement>(null);

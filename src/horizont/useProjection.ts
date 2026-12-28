@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
-import { probAtLeast, projectFromSettings, type ForecastPoint } from "../lib/forecast";
+import { probAtLeast, projectFromSettings, type ForecastPayout, type ForecastPoint } from "../lib/forecast";
 import { useOutlookFile } from "../lib/outlookStore";
 import { savingsGoalExpenses } from "../lib/savings";
 import { useGlideVersions, useMonthlyBudget, usePortfolio, usePortfolioSummary, useRefills, useSavingsGoals } from "../lib/store";
 
 export interface Projection {
   points: ForecastPoint[];
+  payouts: ForecastPayout[];
   end: ForecastPoint;
   /** Target in today's forint (0: none set) and its chance (0..1). */
   targetHuf: number;
@@ -44,6 +45,7 @@ export function useProjection(ready: boolean): Projection | null {
       const targetHuf = settings.targetHuf ?? 0;
       setOut({
         points: result.points,
+        payouts: result.payouts,
         end: result.points[assumptions.months],
         targetHuf,
         chance: targetHuf > 0 ? probAtLeast(result, assumptions.months, targetHuf) : null,
