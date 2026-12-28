@@ -4,6 +4,7 @@ import type { PortfolioSummary } from "./portfolio";
 import type { Transaction } from "./model";
 import {
   deflateResult,
+  inflationFactor,
   detectRecurringSavings,
   dropForecastSnapshot,
   forecastHorizon,
@@ -239,6 +240,11 @@ describe("deflateResult – today's forint", () => {
     expect(d.points[24].contributed).toBeCloseTo(r.points[24].contributed / 1.05 ** 2, 6);
     // The nominal result is left untouched.
     expect(r.points[12].real).toBeCloseTo(1_060_000, 4);
+  });
+
+  it("inflationFactor turns it back into that month's own forint", () => {
+    const d = deflateResult(r, 0.05);
+    for (const i of [0, 7, 24]) expect(d.points[i].real * inflationFactor(0.05, i)).toBeCloseTo(r.points[i].real, 6);
   });
 
   it("6% return with 6% inflation is flat in today's forint", () => {

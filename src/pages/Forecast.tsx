@@ -17,6 +17,7 @@ import {
   deflateResult,
   detectRecurringSavings,
   heldInstruments,
+  inflationFactor,
   loadForecastSettings,
   loadForecastSnapshots,
   medianEndValue,
@@ -150,11 +151,12 @@ export default function Forecast() {
   );
   const months = assumptions.months;
   const end = result.points[months];
+  const then = inflationFactor(inflation, months);
   const targetHuf = calm.targetHuf ?? 0;
   const chance = targetHuf > 0 ? probAtLeast(result, months, targetHuf) : null;
   const required = useMemo(() => {
     if (targetHuf <= 0) return null;
-    const nominalTarget = targetHuf * Math.pow(1 + inflation, months / 12);
+    const nominalTarget = targetHuf * inflationFactor(inflation, months);
     return requiredMonthlySaving(
       (monthlySavingHuf) => medianEndValue(summary, { ...assumptions, monthlySavingHuf }, expenses, { sigma }),
       nominalTarget,
@@ -236,6 +238,17 @@ export default function Forecast() {
               <InfoTip>10 lehetséges jövőből 8 ebbe a sávba esik; egy alá, egy fölé.</InfoTip>
             </span>
           </p>
+          {inflation > 0 && (
+            <p data-testid="forecast-nominal" className="mt-1 flex items-center gap-1.5 text-sm text-[var(--color-muted)] tabular-nums">
+              <span>
+                Akkori forintban kb. <Amt>{millions(end.real * then)}</Amt>
+              </span>
+              <InfoTip>
+                Ennyi forint lenne akkor a számláidon. Az évi {(inflation * 100).toLocaleString("hu-HU", { maximumFractionDigits: 1 })}% infláció
+                miatt ez annyit ér, mint ma a fenti összeg.
+              </InfoTip>
+            </p>
+          )}
           {chance != null && (
             <p className="mt-2 text-sm">
               A <Amt>{millions(targetHuf)}</Amt> esélye <strong>kb. {Math.round(chance * 100)}%</strong>.{" "}
@@ -328,7 +341,7 @@ export default function Forecast() {
         )}
 
         <div className="mt-5">
-          <ForecastChart points={result.points} history={history} events={result.events} targetHuf={targetHuf || null} />
+          <ForecastChart points={result.points} history={history} events={result.events} targetHuf={targetHuf || null} inflation={inflation} />
         </div>
       </Card>
 

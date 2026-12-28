@@ -423,8 +423,14 @@ export function PathPanel({ projection }: { projection: Projection | null }) {
                 {millions(projection.end.pess)} – {millions(projection.end.opt)}
               </span>
             </li>
+            {projection.endNominal != null && (
+              <li>
+                <span>Akkori forintban</span>
+                <span className="amt">{millions(projection.endNominal)}</span>
+              </li>
+            )}
           </ul>
-          <p className="hz-note">Mai pénzben, a célpályád és a havi megtakarításod szerint. Becslés, nem ígéret.</p>
+          <p className="hz-note">A várható érték és a sáv mai pénzben, a célpályád és a havi megtakarításod szerint. Becslés, nem ígéret.</p>
         </Block>
       )}
       {state && cfg && state.buckets.length > 0 && (

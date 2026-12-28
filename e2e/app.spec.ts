@@ -504,6 +504,13 @@ test.describe("the forecast's answer", () => {
     await page.getByLabel("Mikor?").fill("2036-10");
     await expect(answer).toContainText("2036. október, mai pénzben");
     await expect(answer).not.toContainText("esélye");
+    // The same money in that month's own forint: more of them, by the inflation (3.5% a year).
+    const mFt = async (l: ReturnType<typeof page.locator>) =>
+      Number((await l.first().textContent())!.replace(/[^\d,]/g, "").replace(",", "."));
+    const today = await mFt(answer.locator(".amt"));
+    const then = await mFt(page.getByTestId("forecast-nominal").locator(".amt"));
+    expect(then / today).toBeGreaterThan(1.3);
+    expect(then / today).toBeLessThan(1.5);
     await page.getByLabel("Célösszeg").fill("500000000");
     await expect(answer).toContainText(/A 500 M Ft esélye kb\. 0%/);
     await expect(answer).toContainText(/Fele-fele esélyhez havi .* kellene/);

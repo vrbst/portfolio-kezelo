@@ -13,6 +13,7 @@ import {
 } from "recharts";
 import {
   EVENT_COLORS,
+  inflationFactor,
   type ForecastEvent,
   type ForecastPoint,
 } from "../lib/forecast";
@@ -64,6 +65,8 @@ interface Row {
   actual?: number;
   real?: number;
   band?: [number, number];
+  /** The middle value in that month's own forint. */
+  nominal?: number;
   events?: ForecastEvent[];
 }
 
@@ -78,11 +81,14 @@ export default function ForecastChart({
   history = [],
   events = [],
   targetHuf,
+  inflation = 0,
 }: {
   points: ForecastPoint[];
   history?: HistoryPoint[];
   events?: ForecastEvent[];
   targetHuf?: number | null;
+  /** Annual inflation the points were deflated with (fraction). */
+  inflation?: number;
 }) {
   const privacy = usePortfolio((s) => s.privacy);
   const fmt = (v: number) => (privacy ? MASK : formatMoney(v));
@@ -98,6 +104,7 @@ export default function ForecastChart({
         ts: p.ts,
         real: p.real,
         band: [p.pess, p.opt],
+        ...(i > 0 && inflation > 0 ? { nominal: p.real * inflationFactor(inflation, i) } : {}),
         events: evs,
         // Joins the past line to the start of the forecast.
         ...(i === 0 && history.length ? { actual: p.real } : {}),
@@ -105,7 +112,7 @@ export default function ForecastChart({
       if (evs) dots.push({ ts: p.ts, y: p.real, color: EVENT_COLORS[evs[0].kind] });
     });
     return { data: rows.sort((a, b) => a.ts - b.ts), dots };
-  }, [points, history, events]);
+  }, [points, history, events, inflation]);
 
   const min = data[0]?.ts ?? 0;
   const max = data[data.length - 1]?.ts ?? 0;
@@ -147,6 +154,9 @@ export default function ForecastChart({
                         <div className="text-[var(--color-chart-axis)]">
                           Valószínű sáv: {fmt(row.band[0])} – {fmt(row.band[1])}
                         </div>
+                      )}
+                      {row.nominal != null && (
+                        <div className="text-[var(--color-chart-axis)]">Akkori forintban: {fmt(row.nominal)}</div>
                       )}
                     </>
                   )}

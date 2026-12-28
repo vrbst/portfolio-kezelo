@@ -35,8 +35,10 @@ test("the forecast is the Forecast page's own number", async ({ page }) => {
   await page.getByRole("tab", { name: "Pálya" }).click();
   const row = page.locator(".hz-lines li", { hasText: "Várható érték" }).locator(".amt");
   const here = (await row.textContent({ timeout: 10_000 }))!.replace(/\s/g, " ");
+  const then = (await page.locator(".hz-lines li", { hasText: "Akkori forintban" }).locator(".amt").textContent())!.replace(/\s/g, " ");
   await page.goto("./#/forecast");
   await expect(page.getByTestId("forecast-answer")).toContainText(`kb. ${here}`);
+  await expect(page.getByTestId("forecast-nominal")).toContainText(`Akkori forintban kb. ${then}`);
 });
 
 test("changing between the two interfaces does not start the app again", async ({ page }) => {

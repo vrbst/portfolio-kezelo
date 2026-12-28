@@ -1032,6 +1032,10 @@ export function projectMonteCarlo(
   };
 }
 
+/** How many of month i's forints one of today's is worth: divides into today's forint, multiplies back. */
+export const inflationFactor = (annualInflation: number, months: number): number =>
+  Math.pow(1 + annualInflation, months / 12);
+
 /**
  * Convert a nominal projection to "today's forint": every month-i value is
  * divided by (1+inflation)^(i/12), the paid-in capital too — a line in another
@@ -1042,7 +1046,7 @@ export function deflateResult(
   annualInflation: number,
 ): ForecastResult {
   if (!annualInflation) return result;
-  const factor = (i: number) => Math.pow(1 + annualInflation, i / 12);
+  const factor = (i: number) => inflationFactor(annualInflation, i);
   const points = result.points.map((p, i) => {
     const f = factor(i);
     return {
