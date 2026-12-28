@@ -76,6 +76,13 @@ test("at rest nothing is drawn or recalculated", async ({ page }) => {
   expect(await draws()).toBe(before);
 });
 
+test("the day's panel lists every holding with its price and quantity", async ({ page }) => {
+  await open(page);
+  const vwce = page.locator(".hz-held li", { hasText: "VWCE" });
+  await expect(vwce).toContainText(/\d,\d{4} db × \d+,\d{2}\s(€|EUR)/);
+  await expect(page.locator(".hz-held li", { hasText: "Fix Magyar Állampapír" })).toContainText(/névérték 2\s500\s000\sFt/);
+});
+
 test("privacy mode hides the amounts and goal names on every scale", async ({ page }) => {
   await openSeeded(page, { privacy: true });
   await page.goto("./#/horizont");
@@ -92,6 +99,8 @@ test("privacy mode hides the amounts and goal names on every scale", async ({ pa
       for (let n = walker.nextNode(); n; n = walker.nextNode()) {
         const text = n.textContent ?? "";
         if (!/\d[\d\s.,]*\s?(M\s)?(Ft|€)/.test(text) && !names.some((g) => text.includes(g))) continue;
+        // Market prices are not personal.
+        if (n.parentElement?.closest('[data-privacy="public"]')) continue;
         const cover = n.parentElement?.closest(".amt, .priv");
         if (cover && getComputedStyle(cover).filter.includes("blur")) hidden++;
         else open.push(text);
