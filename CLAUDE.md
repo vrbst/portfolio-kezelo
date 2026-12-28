@@ -30,7 +30,8 @@
 
 ## Előrejelzés
 - Egyetlen számítás van: `projectFromSettings` (`src/lib/forecast.ts`), mindig **mai forintban**, a célpályát követve (`forecastPlan.ts`: a lejáró kötvény a
-  kötvény-csoportba megy, nem részvénybe). Az oldal, a bot és az AI-kontextus is ezt hívja; második módot vagy nominális nézetet ne vezess be.
+  kötvény-csoportba megy, nem részvénybe). Az oldal, a bot és az AI-kontextus is ezt hívja; második módot vagy külön nominális nézetet ne vezess be.
+- Az akkori (nominális) forint csak kiegészítő sor a mai forintos szám mellett (a tulajdonos kérése, 2026-12-29), ugyanabból az eredményből szorozva: `inflationFactor`.
 - A kuponos kötvény kamata naponta gyűlik az értékében, és a kupon napján kikerül belőle (`BondLeg.accrued`): a mai értékben már benne van a folyó kupon felhalmozott része,
   ezért a kupon nem teljes egészében új pénz. A hónap pontja a hónap utolsó napjának felhalmozott kamatával számol.
 - A `savingGrowth` az infláció FELETTI emelés. A véletlen sorozat futásonként van magozva, így az eredmény nem függ a horizonttól.
