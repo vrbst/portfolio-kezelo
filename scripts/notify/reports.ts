@@ -45,6 +45,8 @@ import {
 import { quotedToday } from "../../src/lib/prices";
 import {
   buildMonthlyPlan,
+  glideBoughtHuf,
+  glideDoneHuf,
   computePlanNeeds,
   defaultPlanAmount,
   planLineText,
@@ -775,8 +777,18 @@ function monthlyPlanOf(ctx: Context): MonthlyPlan {
     now: ctx.at,
   });
   const budgetHuf = monthlyBudgetHuf(ctx.transactions, ctx.fx, ctx.at);
+  const bought = glideBoughtHuf({
+    glide: ctx.glideConfig,
+    needs,
+    savingsGoals: loadActiveSavingsGoals(),
+    transactions: ctx.transactions,
+    fx: ctx.fx,
+    now: ctx.at,
+  });
+  const glideDone = glideDoneHuf(ctx.glideConfig, needs, budgetHuf, bought);
   return buildMonthlyPlan({
-    amountHuf: defaultPlanAmount(budgetHuf, needs),
+    amountHuf: defaultPlanAmount(budgetHuf, needs, glideDone),
+    glideDoneHuf: glideDone,
     needs,
     glide: ctx.glideConfig,
     state: ctx.glide,

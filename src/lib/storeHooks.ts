@@ -128,6 +128,8 @@ import {
 } from "./accountRules";
 import {
   buildMonthlyPlan,
+  glideBoughtHuf,
+  glideDoneHuf,
   computePlanNeeds,
   defaultPlanAmount,
   type MonthlyPlan,
@@ -1141,7 +1143,9 @@ export function useMonthlyPlan(amountHuf: number | null): {
   const positions = cachedMarketPositions(summary, fx, day, fees);
   const instMap = cachedInstMap(instruments);
   const accounts = useAccountContext();
-  const defaultAmount = defaultPlanAmount(breakdown.budgetHuf, needs);
+  const bought = cachedGlideBought(glide, needs, useSavingsGoals(), usePortfolio((s) => s.transactions), fx, day);
+  const glideDone = glideDoneHuf(glide, needs, breakdown.budgetHuf, bought);
+  const defaultAmount = defaultPlanAmount(breakdown.budgetHuf, needs, glideDone);
   const plan = cachedPlanFor(
     amountHuf ?? defaultAmount,
     needs,
@@ -1151,9 +1155,21 @@ export function useMonthlyPlan(amountHuf: number | null): {
     positions,
     instMap,
     accounts,
+    glideDone,
   );
   return { plan, needs, budgetHuf: breakdown.budgetHuf, defaultAmount };
 }
+
+const cachedGlideBought = sharedMemo(
+  (
+    glide: GlideConfig | undefined,
+    needs: PlanNeed[],
+    savingsGoals: SavingsGoal[],
+    transactions: Transaction[],
+    fx: Record<string, number>,
+    day: string,
+  ) => glideBoughtHuf({ glide, needs, savingsGoals, transactions, fx, now: new Date(`${day}T12:00:00`) }),
+);
 
 const cachedInstMap = sharedMemo(
   (instruments: Instrument[]) => new Map(instruments.map((i) => [i.key, i])),
@@ -1169,8 +1185,10 @@ const cachedPlanFor = sharedMemo(
     positions: Position[],
     instruments: Map<string, Instrument>,
     accounts: AccountContext,
+    glideDoneHuf: number,
   ) =>
     buildMonthlyPlan({
+      glideDoneHuf,
       amountHuf,
       needs,
       glide,

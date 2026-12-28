@@ -19,9 +19,9 @@ import {
   type SavingsGoal,
   type SavingsMonthlyStatus,
 } from "./savings";
-import { computeGoalProgress, type Goal, type GoalProgress } from "./goals";
+import { computeGoalProgress, effectiveMonthKey, GOAL_TOLERANCE, type Goal, type GoalProgress } from "./goals";
 import { computeRefillProgress, type RefillGoal, type RefillProgress } from "./refill";
-import type { PriceMap } from "./portfolio";
+import { buildFxHistory, histFxRate, type PriceMap } from "./portfolio";
 import { instrumentTypeLabel } from "./labels";
 import { formatMoney } from "./format";
 import {
@@ -235,9 +235,62 @@ export function moveInOrder(needs: PlanNeed[], key: string, dir: -1 | 1): string
 }
 
 /** The default amount: the monthly budget minus what goals already got this month. */
-export function defaultPlanAmount(budgetHuf: number, needs: PlanNeed[]): number {
-  const done = needs.reduce((s, n) => s + n.doneHuf, 0);
+export function defaultPlanAmount(budgetHuf: number, needs: PlanNeed[], glideDoneHuf = 0): number {
+  const done = needs.reduce((s, n) => s + n.doneHuf, glideDoneHuf);
   return Math.max(0, Math.round(budgetHuf - done));
+}
+
+/**
+ * What this month already put into the glide path (HUF): the buys of its
+ * instruments less their sales and redemptions — swapping one paper for
+ * another is not saving. The part a DCA or refill goal counts as its own is
+ * taken off, and an instrument assigned to a dated goal is that goal's: its
+ * sale pays for the goal, it doesn't undo the path's buys.
+ */
+export function glideBoughtHuf(a: {
+  glide?: GlideConfig;
+  needs: PlanNeed[];
+  savingsGoals: SavingsGoal[];
+  transactions: Transaction[];
+  fx: Record<string, number>;
+  now?: Date;
+}): number {
+  const { glide } = a;
+  if (!isActive(glide)) return 0;
+  const month = effectiveMonthKey(a.now ?? new Date());
+  const ofGoals = new Set(a.savingsGoals.flatMap((g) => g.instrumentKeys));
+  const history = buildFxHistory(a.transactions);
+  let sum = 0;
+  for (const t of a.transactions) {
+    const sign = t.type === "buy" ? 1 : t.type === "sell" || t.type === "redemption" ? -1 : 0;
+    const key = t.instrumentKey;
+    if (!sign || !key || !glide.instruments[key] || ofGoals.has(key)) continue;
+    const at = new Date(t.date);
+    if (Number.isNaN(at.getTime()) || effectiveMonthKey(at) !== month) continue;
+    const amount = Math.abs(t.grossAmount ?? t.netAmount ?? 0);
+    sum += sign * amount * (t.currency === "HUF" ? 1 : histFxRate(history, t.currency, t.date, a.fx));
+  }
+  const claimed = a.needs
+    .filter((n) => n.kind !== "savings" && (!n.instrumentKey || glide.instruments[n.instrumentKey]))
+    .reduce((s, n) => s + n.doneHuf, 0);
+  return Math.max(0, sum - claimed);
+}
+
+/**
+ * How much of the glide path's part of this month is done: `boughtHuf`, at
+ * most its monthly amount (buying more doesn't take the other goals' money).
+ * Met within the same tolerance as a DCA goal.
+ */
+export function glideDoneHuf(
+  glide: GlideConfig | undefined,
+  needs: PlanNeed[],
+  budgetHuf: number,
+  boughtHuf: number,
+): number {
+  if (!isActive(glide)) return 0;
+  const others = needs.reduce((s, n) => s + n.doneHuf + Math.max(0, n.needHuf), 0);
+  const part = glideShare(glide, Math.max(0, budgetHuf - others), budgetHuf);
+  return boughtHuf >= part * (1 - GOAL_TOLERANCE) ? part : boughtHuf;
 }
 
 export interface PlanTrade {
@@ -294,6 +347,8 @@ export interface MonthlyPlan {
   lines: PlanLine[];
   /** What the glide path gets (after the goals, capped by its monthly amount). */
   glideHuf: number;
+  /** Already put into the glide path this month (at most its monthly amount). */
+  glideDoneHuf: number;
   glidePlan: (RebalancePlan & { flow: FlowTargets }) | null;
   /** Left over and not planned (the glide path's fixed / % amount was smaller). */
   freeHuf: number;
@@ -312,6 +367,8 @@ export interface PlanInput {
   state: AllocationState | null;
   /** The monthly budget — the base of a "% of the budget" glide amount. */
   budgetHuf: number;
+  /** This month's part of the glide path already done (see glideDoneHuf). */
+  glideDoneHuf?: number;
   /** Every held position at MARKET value (prices, brokers) — see positionsFromSummary. */
   positions: Position[];
   instruments: Map<string, Instrument>;
@@ -378,12 +435,12 @@ export function depositFxPct(
 }
 
 /** The glide path's share of what the goals left: its monthly amount, at most. */
-function glideShare(glide: GlideConfig, left: number, budgetHuf: number): number {
+function glideShare(glide: GlideConfig, left: number, budgetHuf: number, doneHuf = 0): number {
   const spec = glide.monthlyAmount;
   if (!spec || spec.kind === "remainder") return left;
   const cap =
     spec.kind === "fixed" ? spec.huf : Math.max(0, budgetHuf) * spec.pct;
-  return Math.max(0, Math.min(left, Math.round(cap)));
+  return Math.max(0, Math.min(left, Math.round(cap - doneHuf)));
 }
 
 export function buildMonthlyPlan(input: PlanInput): MonthlyPlan {
@@ -463,10 +520,11 @@ export function buildMonthlyPlan(input: PlanInput): MonthlyPlan {
       ...(trade ? { trade } : {}),
     });
   }
+  const glideDone = input.glideDoneHuf ?? 0;
   let glideHuf = 0;
   let glidePlan: MonthlyPlan["glidePlan"] = null;
   if (isActive(glide) && state && (left >= 1 || refillGlide >= 1)) {
-    const share = left >= 1 ? glideShare(glide, left, input.budgetHuf) : 0;
+    const share = left >= 1 ? glideShare(glide, left, input.budgetHuf, glideDone) : 0;
     glideHuf = refillGlide + share;
     // The refill's money left `left` in the loop; freeHuf (left + crumbs −
     // glideHuf) must see it as part of the glide path's money, not missing.
@@ -497,6 +555,7 @@ export function buildMonthlyPlan(input: PlanInput): MonthlyPlan {
     amountHuf: Math.max(0, input.amountHuf),
     lines,
     glideHuf,
+    glideDoneHuf: glideDone,
     glidePlan,
     freeHuf: left + crumbs - glideHuf,
     shortHuf: lines.reduce((s, l) => s + l.shortHuf, 0),
@@ -603,6 +662,8 @@ function upcomingText(l: PlanLine): string {
   return l.upcoming ? ` · ${l.upcoming.from}-tól: ${l.upcoming.label}` : "";
 }
 
+const GLIDE_DONE_TEXT = "Célpálya: e havi rész teljesítve ✓";
+
 /** Every line of the plan, the glide path's buys and the leftover included. */
 export function planTextLines(p: MonthlyPlan): string[] {
   const out = p.lines.map(planLineText);
@@ -613,6 +674,8 @@ export function planTextLines(p: MonthlyPlan): string[] {
         steps.length ? steps.map(suggestionText).join("; ") : "nincs javasolt vétel"
       }`,
     );
+  } else if (p.glideDoneHuf >= 1) {
+    out.push(GLIDE_DONE_TEXT);
   } else if (p.lines.length && p.freeHuf < 1 && p.glideHuf < 1) {
     out.push("Célpálya: a célok után nem marad rá pénz");
   }

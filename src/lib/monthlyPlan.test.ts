@@ -4,6 +4,9 @@ import {
   buildMonthlyPlan,
   computePlanNeeds,
   defaultPlanAmount,
+  glideBoughtHuf,
+  glideDoneHuf,
+  planTextLines,
   moveInOrder,
   orderNeeds,
   planBuy,
@@ -314,5 +317,68 @@ describe("whole units are not rounded", () => {
     expect(p.lines[0].trade!.quantity).toBe(35_148);
     expect(p.deposits[0]?.totalHuf ?? 35_000).toBe(35_000);
     expect(p.glideHuf).toBe(0);
+  });
+});
+
+describe("monthly plan – the glide path's part already bought", () => {
+  const NOW = new Date(2026, 5, 15, 12);
+  const tx = (type: Transaction["type"], instrumentKey: string, huf: number, day = 10): Transaction => ({
+    id: `${type}-${instrumentKey}-${day}-${huf}`,
+    accountId: "a",
+    date: new Date(2026, 5, day, 10).toISOString(),
+    type,
+    instrumentKey,
+    currency: "HUF",
+    grossAmount: huf,
+  });
+  const goal = { id: "g", name: "Autó", instrumentKeys: ["BOND"] } as SavingsGoal;
+  const run = (
+    transactions: Transaction[],
+    needs: PlanNeed[],
+    o: { glide?: GlideConfig; goals?: SavingsGoal[]; budget?: number } = {},
+  ) => {
+    const glide = o.glide ?? GLIDE;
+    const budgetHuf = o.budget ?? 200_000;
+    const bought = glideBoughtHuf({ glide, needs, savingsGoals: o.goals ?? [], transactions, fx: {}, now: NOW });
+    const done = glideDoneHuf(glide, needs, budgetHuf, bought);
+    const amountHuf = defaultPlanAmount(budgetHuf, needs, done);
+    return buildMonthlyPlan({
+      amountHuf, needs, glide, state: STATE, budgetHuf, glideDoneHuf: done, positions: [], instruments: new Map(),
+    });
+  };
+
+  it("a big buy ticks it off and nothing more is planned", () => {
+    const p = run([tx("buy", "ETF", 981_000)], [need("dca:w", 0, { doneHuf: 40_000 })]);
+    expect([p.amountHuf, p.glideDoneHuf, p.glideHuf, p.freeHuf]).toEqual([0, 160_000, 0, 0]);
+    expect(planTextLines(p)).toContain("Célpálya: e havi rész teljesítve ✓");
+  });
+
+  it("buying more than its part leaves the other goals' money alone", () => {
+    const p = run([tx("buy", "ETF", 981_000)], [need("dca:w", 40_000)]);
+    expect([p.lines[0].allocatedHuf, p.glideHuf, p.shortHuf]).toEqual([40_000, 0, 0]);
+  });
+
+  it("a part bought: only the rest is planned (remainder and fixed amount)", () => {
+    expect(run([tx("buy", "ETF", 60_000)], []).glideHuf).toBe(140_000);
+    const fixed = run([tx("buy", "ETF", 60_000)], [], { glide: { ...GLIDE, monthlyAmount: { kind: "fixed", huf: 100_000 } } });
+    expect([fixed.glideDoneHuf, fixed.glideHuf, fixed.freeHuf]).toEqual([60_000, 40_000, 100_000]);
+  });
+
+  it("swapping one paper for another, last month's buy and other papers don't count", () => {
+    expect(run([tx("sell", "BOND", 150_000), tx("buy", "ETF", 150_000)], []).glideDoneHuf).toBe(0);
+    expect(run([{ ...tx("buy", "ETF", 150_000), date: new Date(2026, 4, 10).toISOString() }], []).glideDoneHuf).toBe(0);
+    expect(run([tx("buy", "OTHER", 150_000)], []).glideDoneHuf).toBe(0);
+  });
+
+  it("a dated goal's instrument is the goal's: neither its buy nor its sale counts", () => {
+    const t = [tx("buy", "ETF", 200_000), tx("sell", "BOND", 150_000)];
+    expect(run(t, [], { goals: [goal] }).glideDoneHuf).toBe(200_000);
+    expect(run([tx("buy", "BOND", 150_000)], [], { goals: [goal] }).glideDoneHuf).toBe(0);
+  });
+
+  it("a DCA goal's own buy is not counted twice", () => {
+    const dca = need("dca:w", 0, { doneHuf: 40_000, instrumentKey: "ETF" });
+    const p = run([tx("buy", "ETF", 100_000)], [dca]);
+    expect([p.glideDoneHuf, p.glideHuf]).toEqual([60_000, 100_000]);
   });
 });

@@ -27,6 +27,8 @@ import {
 } from "./savings";
 import {
   buildMonthlyPlan,
+  glideBoughtHuf,
+  glideDoneHuf,
   computePlanNeeds,
   orderNeeds,
   planNeeds,
@@ -203,6 +205,8 @@ export interface LeftoverNeeds {
   closing: PlanNeed[];
   /** What the leftover goes to before the glide path, in order. */
   needs: PlanNeed[];
+  /** What the closing month already put into the glide path (see glideBoughtHuf). */
+  glideBought: { glide: GlideConfig | undefined; huf: number };
 }
 
 /** Adds `months` calendar months to `d` (clamped to the month's end). */
@@ -275,6 +279,7 @@ export function leftoverNeeds(a: LeftoverNeedsInput): LeftoverNeeds {
   return {
     month,
     closing,
+    glideBought: { glide: a.glide, huf: glideBoughtHuf({ ...a, needs: closing, now: refs.close }) },
     needs: [...dated.slice(0, at), ...needs.filter((n) => n.kind === "refill"), ...dated.slice(at)],
   };
 }
@@ -304,7 +309,8 @@ export function parseLeftoverAmount(raw: string): { huf: number } | { error: str
 
 /** The closing month's state: budget, done, the parts still missing. */
 export function leftoverStatusLines(ln: LeftoverNeeds, budgetHuf: number): string[] {
-  const done = ln.closing.reduce((s, n) => s + n.doneHuf, 0);
+  const glide = glideDoneHuf(ln.glideBought.glide, ln.closing, budgetHuf, ln.glideBought.huf);
+  const done = ln.closing.reduce((s, n) => s + n.doneHuf, glide);
   const open = ln.needs.filter((n) => !n.ahead);
   return [
     `Havi keret: ${formatMoney(budgetHuf)} · teljesítve: ${formatMoney(done)}`,

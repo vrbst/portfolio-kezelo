@@ -207,7 +207,7 @@ export default function MonthlyPlanPanel() {
   const reminders = usePortfolio((s) => s.reminders);
   const today = useToday();
 
-  const doneHuf = needs.reduce((s, n) => s + n.doneHuf, 0);
+  const doneHuf = needs.reduce((s, n) => s + n.doneHuf, plan.glideDoneHuf);
   const monthLabel = effectiveMonthLabel(new Date(`${today}T12:00:00`));
   const title = `Havi terv – ${monthLabel} (${formatMoney(plan.amountHuf)})`;
   const steps = plannedTrades(plan);
@@ -342,6 +342,12 @@ function PlanBody({
           detailed={detailed}
         />
       ))}
+      {plan.glideHuf < 1 && plan.glideDoneHuf >= 1 && (
+        <li className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--color-border)] px-3 py-2 text-sm opacity-60">
+          <span className="font-medium">Célpálya</span>
+          <span className="text-xs text-[var(--color-positive)]">e havi rész teljesítve ✓</span>
+        </li>
+      )}
       {plan.glideHuf >= 1 && (
         <li className="rounded-xl border border-[var(--color-border)] px-3 py-2 text-sm">
           <div className="flex flex-wrap items-center justify-between gap-2">
