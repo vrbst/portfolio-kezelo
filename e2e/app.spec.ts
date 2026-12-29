@@ -511,6 +511,9 @@ test.describe("the forecast's answer", () => {
     const then = await mFt(page.getByTestId("forecast-nominal").locator(".amt"));
     expect(then / today).toBeGreaterThan(1.3);
     expect(then / today).toBeLessThan(1.5);
+    // The same amount is a line of its own on the chart, named in the legend.
+    await expect(page.getByTestId("forecast-chart").locator(".forecast-nominal-line path")).toHaveCount(1);
+    await expect(page.getByTestId("forecast-legend")).toContainText("akkori forintban");
     await page.getByLabel("Célösszeg").fill("500000000");
     await expect(answer).toContainText(/A 500 M Ft esélye kb\. 0%/);
     await expect(answer).toContainText(/Fele-fele esélyhez havi .* kellene/);
