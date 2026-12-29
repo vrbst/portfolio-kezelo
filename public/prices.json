@@ -1,19 +1,19 @@
 {
-  "updatedAt": "2026-12-29T00:34:45.809Z",
+  "updatedAt": "2026-12-29T22:07:07.315Z",
   "fx": {
-    "EUR": 365.85,
-    "USD": 342.65
+    "EUR": 365.35,
+    "USD": 342.67
   },
   "prices": {
     "IE00BK5BQT80": {
-      "price": 172.2,
+      "price": 172.3,
       "currency": "EUR",
       "symbol": "IE00BK5BQT80.SG",
       "label": "VWCE",
       "name": "Vanguard FTSE All-World UCITS ETF USD Accumulation"
     },
     "GB00BJYDH287": {
-      "price": 10.851,
+      "price": 10.736,
       "currency": "EUR",
       "symbol": "GB00BJYDH287.SG",
       "label": "WBIT",
