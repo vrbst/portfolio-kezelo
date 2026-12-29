@@ -14,6 +14,8 @@ export interface FuturePoint {
   pess: number;
   real: number;
   opt: number;
+  /** The median in that day's own forint; absent without inflation. */
+  nominal?: number;
 }
 export type Rgb = [number, number, number];
 
@@ -67,6 +69,10 @@ export class Scene {
   private base = 0;
   private baseFrom = 0;
   private baseTo = 0;
+  /** 1: the line in the day's own forint is drawn too. */
+  private own = 0;
+  private ownFrom = 0;
+  private ownTo = 0;
   private lo = 0;
   private hi = 1;
   private cursor: number | null = null;
@@ -129,12 +135,14 @@ export class Scene {
     this.request();
   }
 
-  setView(view: View, tint: Rgb, base: number, ahead: number, animate: boolean) {
+  setView(view: View, tint: Rgb, base: number, ahead: number, own: number, animate: boolean) {
     this.from = this.view;
     this.tintFrom = this.tint;
     this.baseFrom = this.base;
     this.aheadFrom = this.ahead;
     this.aheadTo = ahead;
+    this.ownFrom = this.own;
+    this.ownTo = own;
     this.to = view;
     this.tintTo = tint;
     this.baseTo = base;
@@ -220,6 +228,11 @@ export class Scene {
     return mix(this.future[0].real, v, this.ahead);
   }
 
+  /** The same day in its own forint; rises out of the median as it appears. */
+  private ownValue(p: FuturePoint) {
+    return mix(p.real, p.nominal ?? p.real, this.own * this.values.open);
+  }
+
   /** The value range on screen, read off the curve in every frame, so it glides with the zoom. */
   private fit(t0: number, t1: number) {
     let lo = Infinity;
@@ -241,12 +254,19 @@ export class Scene {
       if (past[i].invested < floor) floor = past[i].invested;
     }
     if (future.length) {
-      const band = (p: { pess: number; real: number; opt: number }) => {
+      const band = (p: FuturePoint) => {
+        see(this.level(this.ownValue(p)));
         see(this.level(mix(p.real, p.pess, open)));
         see(this.level(mix(p.real, p.opt, open)));
       };
       for (let i = lastAt(future, t0) + 1; i < future.length && future[i].ts <= t1; i++) band(future[i]);
-      band({ pess: valueAt(future, t1, (p) => p.pess), real: valueAt(future, t1, (p) => p.real), opt: valueAt(future, t1, (p) => p.opt) });
+      band({
+        ts: t1,
+        pess: valueAt(future, t1, (p) => p.pess),
+        real: valueAt(future, t1, (p) => p.real),
+        opt: valueAt(future, t1, (p) => p.opt),
+        nominal: valueAt(future, t1, (p) => p.nominal ?? p.real),
+      });
     }
     if (floor < lo) lo = mix(lo, floor, this.base);
     const room = Math.max((hi - lo) * 0.06, Math.abs(hi) * 0.002, 1);
@@ -261,6 +281,7 @@ export class Scene {
     this.tint = [0, 1, 2].map((i) => mix(this.tintFrom[i], this.tintTo[i], zoom)) as Rgb;
     this.base = mix(this.baseFrom, this.baseTo, zoom);
     this.ahead = mix(this.aheadFrom, this.aheadTo, zoom);
+    this.own = mix(this.ownFrom, this.ownTo, zoom);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
     if (!past.length) return;
@@ -311,6 +332,20 @@ export class Scene {
       ctx.lineWidth = 2;
       ctx.strokeStyle = rgba(warm, 0.85 * open);
       ctx.stroke();
+      const own = this.own * open;
+      if (own > 0.02 && future[upTo].nominal != null) {
+        ctx.beginPath();
+        ctx.moveTo(g.xOf(future[0].ts), yOf(future[0].real));
+        for (let i = 1; i <= upTo; i++) ctx.lineTo(g.xOf(future[i].ts), yOf(this.level(this.ownValue(future[i]))));
+        ctx.setLineDash([9, 6]);
+        ctx.lineCap = "butt";
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = rgba(tint, own);
+        ctx.stroke();
+        ctx.textAlign = "right";
+        ctx.fillStyle = rgba(warm, 0.85 * own);
+        ctx.fillText("akkori forintban", Math.min(w - 8, g.xOf(future[upTo].ts)), yOf(this.level(this.ownValue(future[upTo]))) - 12);
+      }
       ctx.setLineDash([]);
     }
 

@@ -178,7 +178,7 @@ function Stage({
   // "Now" moves on when new data comes in, not in between.
   const { past, now } = useMemo(() => pastUntilNow(series, held.total), [series, held.total]);
   const future = useMemo(
-    () => (projection ? futureLine(projection.points, projection.payouts, now, held.total) : []),
+    () => (projection ? futureLine(projection.points, projection.payouts, now, held.total, projection.inflation) : []),
     [projection, now, held.total],
   );
   const endTs = future[future.length - 1]?.ts ?? now + 5 * 365 * DAY;
@@ -260,7 +260,7 @@ function Stage({
       return;
     }
     shownScale.current = scale;
-    s.setView(view, INFO[scale].tint, scale === "ev" || scale === "palya" ? 1 : 0, scale === "ma" ? 0 : 1, zoom);
+    s.setView(view, INFO[scale].tint, scale === "ev" || scale === "palya" ? 1 : 0, scale === "ma" ? 0 : 1, scale === "palya" ? 1 : 0, zoom);
   }, [view, scale]);
 
   // New marks are in the DOM: put them in place before they are painted.
@@ -282,6 +282,8 @@ function Stage({
       box.current?.setAttribute("aria-valuenow", String(Math.round(((clamped ?? now) - now) / DAY)));
       box.current?.setAttribute("aria-valuetext", clamped == null ? "most" : dateFmt.format(clamped));
       root.toggleAttribute("data-reading", clamped != null);
+      const own = clamped != null && clamped > now && scale === "palya" && future[0]?.nominal != null;
+      root.toggleAttribute("data-own", own);
       if (clamped == null) return;
       const set = (part: string, text: string) => {
         root.querySelector(`[data-part="${part}"]`)!.textContent = text;
@@ -300,6 +302,7 @@ function Stage({
         set("value", `≈ ${m(at("real"))}`);
         set("amounts", `${m(at("pess"))} – ${m(at("opt"))}`);
         set("words", "10-ből 8 esetben, mai pénzben");
+        if (own) set("own", `≈ ${m(valueAt(future, clamped, (p) => p.nominal ?? p.real))}`);
       }
     },
     [past, future, now, scale],
@@ -369,7 +372,12 @@ function Stage({
           </p>
         </div>
         <div className="hz-then" aria-hidden="true">
-          <p className="hz-when" data-part="when" />
+          <p className="hz-when">
+            <span data-part="when" />
+            <span className="hz-own">
+              akkori forintban <span className="amt" data-part="own" />
+            </span>
+          </p>
           <p className="hz-num amt" data-part="value" />
           <p className="hz-sub">
             <span className="amt" data-part="amounts" /> <span data-part="words" />

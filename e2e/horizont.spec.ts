@@ -77,6 +77,9 @@ test("reading a day off the curve stays until the pointer leaves", async ({ page
   const read = page.locator(".hz-read");
   await expect(read).toHaveAttribute("data-reading", "");
   await expect(read.locator('[data-part="value"]')).toContainText("M Ft");
+  // On this scale the same day is there in its own forint too.
+  await expect(read.locator('[data-part="own"]')).toBeVisible();
+  await expect(read.locator('[data-part="own"]')).toContainText("M Ft");
   // A recalculation loop once cleared it at the next render.
   await page.waitForTimeout(600);
   await expect(read).toHaveAttribute("data-reading", "");
