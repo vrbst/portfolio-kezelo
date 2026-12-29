@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deflateResult, projectForecast, type ForecastAssumptions, type ForecastPoint } from "../lib/forecast";
+import { deflateResult, inflationFactor, projectForecast, type ForecastAssumptions, type ForecastPoint } from "../lib/forecast";
 import { computePortfolio } from "../lib/portfolio";
 import type { Account, Instrument, Transaction } from "../lib/model";
 import { DAY, valueAt } from "./camera";
@@ -93,4 +93,15 @@ it("the engine's payouts put back exactly what it took out", () => {
     const ts = monthEnd(new Date(y0, 5, 1).getTime());
     expect(read(q, ts).real).toBeCloseTo(read(p, ts).real, 0);
   }
+});
+
+it("in the day's own forint the line starts together and ends at the forecast's nominal amount", () => {
+  const points = flat((i) => START + i * 100_000);
+  const line = futureLine(points, [], NOW, START, 0.04);
+  expect(line[0].nominal).toBeCloseTo(START, 0);
+  const end = line[line.length - 1];
+  expect(end.nominal).toBeCloseTo(points[24].real * inflationFactor(0.04, 24), 0);
+  line.slice(1).forEach((p) => expect(p.nominal).toBeGreaterThanOrEqual(p.real));
+  // Without inflation there is no second line.
+  expect(futureLine(points, [], NOW, START).every((p) => p.nominal === undefined)).toBe(true);
 });

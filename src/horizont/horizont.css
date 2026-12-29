@@ -196,6 +196,12 @@
 
 .hz-lines li { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; padding: 0.5rem 0; border-top: 1px solid var(--hair); }
 .hz-lines time { color: var(--soft); }
+/* The two lines of the curve, as drawn there. */
+.hz-line[data-line]::after { content: ""; display: inline-block; width: 26px; height: 2px; margin-left: 0.6rem; vertical-align: 0.25em; }
+.hz-line[data-line="real"]::after { background: repeating-linear-gradient(90deg, var(--ink) 0 3px, transparent 3px 7px); }
+.hz-line[data-line="own"]::after { background: repeating-linear-gradient(90deg, var(--tint) 0 7px, transparent 7px 11px); }
+.hz-own { display: none; }
+[data-own] .hz-own { display: inline; }
 
 .hz-months { display: grid; grid-template-columns: repeat(13, 1fr); gap: 4px; margin-bottom: 0.7rem; }
 .hz-months span { position: relative; display: grid; grid-template-rows: 4.5rem auto; justify-items: center; }

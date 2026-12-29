@@ -414,7 +414,7 @@ export function PathPanel({ projection }: { projection: Projection | null }) {
         <Block title={when} more={<Link to="/forecast">Feltevések</Link>}>
           <ul className="hz-lines">
             <li>
-              <span>Várható érték</span>
+              <span className="hz-line" data-line={projection.endNominal != null ? "real" : undefined}>Várható érték</span>
               <span className="amt">{millions(projection.end.real)}</span>
             </li>
             <li>
@@ -425,7 +425,7 @@ export function PathPanel({ projection }: { projection: Projection | null }) {
             </li>
             {projection.endNominal != null && (
               <li>
-                <span>Akkori forintban</span>
+                <span className="hz-line" data-line="own">Akkori forintban</span>
                 <span className="amt">{millions(projection.endNominal)}</span>
               </li>
             )}

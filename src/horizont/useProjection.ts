@@ -10,6 +10,8 @@ export interface Projection {
   end: ForecastPoint;
   /** The middle value at the end in that day's own forint; null without inflation. */
   endNominal: number | null;
+  /** Annual inflation the points were deflated with (fraction). */
+  inflation: number;
   /** Target in today's forint (0: none set) and its chance (0..1). */
   targetHuf: number;
   chance: number | null;
@@ -51,6 +53,7 @@ export function useProjection(ready: boolean): Projection | null {
         payouts: result.payouts,
         end,
         endNominal: settings.inflationPct > 0 ? end.real * inflationFactor(settings.inflationPct, assumptions.months) : null,
+        inflation: settings.inflationPct,
         targetHuf,
         chance: targetHuf > 0 ? probAtLeast(result, assumptions.months, targetHuf) : null,
       });
