@@ -10,7 +10,7 @@ import {
   Globe2,
   Percent,
 } from "lucide-react";
-import { usePortfolio, usePortfolioSummary, useValuedInstruments } from "../lib/store";
+import { usePortfolio, usePortfolioSummary, useValuationHistory, useValuedInstruments } from "../lib/store";
 import {
   computeIncomeByYear,
   computeReturns,
@@ -41,7 +41,7 @@ export default function Income() {
   const instruments = useValuedInstruments();
   const prices = usePortfolio((s) => s.prices);
   const fx = usePortfolio((s) => s.fx);
-  const historyFile = usePortfolio((s) => s.historyFile);
+  const historyFile = useValuationHistory();
   const summary = usePortfolioSummary();
 
   // FX vs. market decomposition of the unrealized P/L (non-HUF holdings).

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { CheckCircle2, ChevronDown, XCircle, RefreshCw } from "lucide-react";
 import { Amt, Badge, Card } from "./ui";
-import { useAlertsReadiness, usePortfolio } from "../lib/store";
+import { useAlertsReadiness, usePortfolio, useValuationHistory } from "../lib/store";
 import { bridgeStatus, runBridgeLightyear } from "../lib/aiBridge";
 import { downloadBackup } from "../lib/backup";
 import { applyLightyearFeed, readLightyearFeed, useLightyearFile } from "../lib/lightyearFeed";
@@ -119,7 +119,7 @@ function AccountRow({ file, ly, suggestion, accounts }: { file: RemoteLightyearF
   const updateAccount = usePortfolio((s) => s.updateAccount);
   const prices = usePortfolio((s) => s.prices);
   const fx = usePortfolio((s) => s.fx);
-  const historyFile = usePortfolio((s) => s.historyFile);
+  const historyFile = useValuationHistory();
   const candidates = accounts.filter((a) => a.provider === "lightyear");
   const current = candidates.find((a) => a.lightyearId === ly.id);
   const [pick, setPick] = useState<string | undefined>();

@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { handleRequest, lightyearNow, type Deps, type HubRequest } from "../tg-app";
 import { retryLocked } from "../state";
 import { memoryStore } from "../news/testFakes";
@@ -96,6 +96,8 @@ describe("/lightyear and the job", () => {
   let dropped: number;
   let deps: Deps;
   beforeEach(() => {
+    // Not the real clock: in January the yearly TBSZ reminder would join the messages.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 10, 12) });
     held = [buy("2026-12-03T12:15:34Z")];
     broken = false;
     started = [];
@@ -120,6 +122,7 @@ describe("/lightyear and the job", () => {
       runJob: async (job) => (started.push(job), "started"),
     };
   });
+  afterEach(() => void vi.useRealTimers());
   const ask = () => handleRequest({ type: "command", command: "lightyear", args: "" } as unknown as HubRequest, deps);
   const job = () => handleRequest({ type: "job", job: "lightyear-sync" } as unknown as HubRequest, deps);
 

@@ -8,7 +8,7 @@ import {
   ChevronDown,
   Trash2,
 } from "lucide-react";
-import { usePortfolio, usePortfolioSummary, useValuedInstruments } from "../lib/store";
+import { usePortfolio, usePortfolioSummary, useValuationHistory, useValuedInstruments } from "../lib/store";
 import { useHeadline } from "../lib/headline";
 import HeadlineStatus from "../components/HeadlineStatus";
 import {
@@ -54,7 +54,7 @@ export default function AccountDetail() {
   const eurHuf = usePortfolio((s) => s.fx["EUR"]);
   const fx = usePortfolio((s) => s.fx);
   const prices = usePortfolio((s) => s.prices);
-  const historyFile = usePortfolio((s) => s.historyFile);
+  const historyFile = useValuationHistory();
 
   const instruments = useValuedInstruments();
   const account = accounts.find((a) => a.id === id);

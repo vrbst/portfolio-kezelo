@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import { motion } from "motion/react";
 import { Wallet, Landmark, ArrowRight } from "lucide-react";
-import { usePortfolio, usePortfolioSummary, useValuedInstruments } from "../lib/store";
+import { usePortfolio, usePortfolioSummary, useValuationHistory, useValuedInstruments } from "../lib/store";
 import {
   PageHeader,
   Card,
@@ -28,7 +28,7 @@ export default function Accounts() {
   const instruments = useValuedInstruments();
   const prices = usePortfolio((s) => s.prices);
   const fx = usePortfolio((s) => s.fx);
-  const historyFile = usePortfolio((s) => s.historyFile);
+  const historyFile = useValuationHistory();
   const summary = usePortfolioSummary();
   const eurHuf = usePortfolio((s) => s.fx["EUR"]);
 
