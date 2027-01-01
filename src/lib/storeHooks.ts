@@ -13,7 +13,8 @@ import {
   type PriceMap,
   type ValuePoint,
 } from "./portfolio";
-import { type HistoryFile } from "./prices";
+import { todayLocal } from "./day";
+import { withQuoteCloses, type HistoryFile } from "./prices";
 import { withBondRates, type BondRatesFile } from "./bondRates";
 import {
   computeAlerts,
@@ -210,6 +211,18 @@ export function usePortfolioSummary(): PortfolioSummary {
   return cachedSummary(accounts, transactions, instruments, prices, fx);
 }
 
+const cachedValuationHistory = sharedMemo(withQuoteCloses<HistoryFile>);
+
+/**
+ * The daily history for valuing the portfolio on past days (see
+ * {@link withQuoteCloses}). A security's own price chart uses the raw file.
+ */
+export function useValuationHistory(): HistoryFile | null {
+  const history = usePortfolio((s) => s.historyFile);
+  const liveQuotes = usePortfolio((s) => s.liveQuotes);
+  return cachedValuationHistory(history, liveQuotes, todayLocal());
+}
+
 const cachedValueSeries = sharedMemo(
   (
     accounts: Account[],
@@ -237,7 +250,7 @@ export function useValueSeries(): ValuePoint[] {
   const instruments = useValuedInstruments();
   const prices = usePortfolio((s) => s.prices);
   const fx = usePortfolio((s) => s.fx);
-  const history = usePortfolio((s) => s.historyFile);
+  const history = useValuationHistory();
   return cachedValueSeries(
     accounts,
     transactions,
@@ -260,7 +273,7 @@ export function useDayChange(): DayChange | null {
   const instruments = useValuedInstruments();
   const prices = usePortfolio((s) => s.prices);
   const fx = usePortfolio((s) => s.fx);
-  const history = usePortfolio((s) => s.historyFile);
+  const history = useValuationHistory();
   const liveQuotes = usePortfolio((s) => s.liveQuotes);
   return cachedDayChange(
     series,
@@ -663,7 +676,7 @@ export function useLiveGlideVersions(versions: GlideConfig[]): GlideConfig[] {
   const transactions = usePortfolio((s) => s.transactions);
   const instruments = useValuedInstruments();
   const fx = usePortfolio((s) => s.fx);
-  const history = usePortfolio((s) => s.historyFile);
+  const history = useValuationHistory();
   const summary = usePortfolioSummary();
   const today = useToday();
   const fees = useBrokerFees();
@@ -762,7 +775,7 @@ export function useGlideHistory(versions: GlideConfig[]): WeightPoint[] {
   const transactions = usePortfolio((s) => s.transactions);
   const instruments = useValuedInstruments();
   const fx = usePortfolio((s) => s.fx);
-  const history = usePortfolio((s) => s.historyFile);
+  const history = useValuationHistory();
   const summary = usePortfolioSummary();
   const live = useLiveGlideVersions(versions);
   return cachedWeightHistory(
@@ -818,7 +831,7 @@ export function usePositionsAt(): PositionsAt {
   const transactions = usePortfolio((s) => s.transactions);
   const instruments = useValuedInstruments();
   const fx = usePortfolio((s) => s.fx);
-  const history = usePortfolio((s) => s.historyFile);
+  const history = useValuationHistory();
   const summary = usePortfolioSummary();
   const today = useToday();
   return cachedPositionsAt(accounts, transactions, instruments, fx, history, summary, today);

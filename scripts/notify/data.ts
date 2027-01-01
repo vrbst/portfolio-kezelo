@@ -24,6 +24,7 @@ import {
   fxCurrencies,
   mergeDatedSeries,
   refinedInstrumentType,
+  withQuoteCloses,
   type HistoryFile,
   type LivePriceTarget,
   type LiveQuote,
@@ -391,13 +392,14 @@ export interface ContextInput {
  * the tests can run the full pipeline on an invented portfolio.
  */
 export function buildContext(input: ContextInput): Context {
-  const { snapshot, priceFile, history, fxQuotes, priceQuotes, at } = input;
+  const { snapshot, priceFile, fxQuotes, priceQuotes, at } = input;
   const env = input;
   const { accounts, transactions } = dropDeleted(snapshot);
   const bondRates = input.bondRates ?? null;
   const instruments = withBondRates(snapshot.instruments, bondRates);
   const instMap = new Map(instruments.map((i) => [i.key, i]));
   const liveQuotes = { ...fxQuotes, ...priceQuotes };
+  const history = withQuoteCloses(input.history, liveQuotes, toLocalDay(at.getTime()));
 
   const prices: PriceMap = new Map();
   for (const [k, e] of Object.entries(priceFile?.prices ?? {}))

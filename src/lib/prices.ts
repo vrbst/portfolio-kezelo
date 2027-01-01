@@ -6,7 +6,7 @@
 //  - EUR/HUF is refreshed live from frankfurter.app (CORS-friendly, no key).
 
 import { PREFS_EVENT, touchPref } from "./prefs";
-import { toLocalDay, utcDay } from "./day";
+import { addDaysIso, toLocalDay, utcDay } from "./day";
 import type { Instrument, InstrumentType, Transaction } from "./model";
 
 export interface PriceEntry {
@@ -1016,4 +1016,44 @@ export function mergeDatedSeries(
     if (tail.length) out[key] = [...base, ...tail];
   }
   return out;
+}
+
+/** A last trade older than this is a stuck feed, not a long weekend (Christmas: 5 days). */
+const QUOTE_CLOSE_MAX_DAYS = 6;
+
+/**
+ * The daily history the value curve is marked with. While a market has not
+ * traded today, its live quote is still an earlier day's last trade — often
+ * from another source than that day's stored close (an evening venue instead of
+ * XETRA, Yahoo's night rate instead of the ECB fixing). That gap is no move of
+ * today: without this it lands on the first day of a new month as a phantom
+ * gain or loss. So the quote becomes the close of the day it traded on, and
+ * holds until today. Once the market trades again the stored closes are back.
+ */
+export function withQuoteCloses<H extends Pick<HistoryFile, "prices" | "fx">>(
+  history: H | null,
+  quotes: Record<string, LiveQuote>,
+  today: string,
+): H | null {
+  if (!history) return history;
+  const oldest = addDaysIso(today, -QUOTE_CLOSE_MAX_DAYS);
+  const patch = (all: Record<string, [string, number][]>) => {
+    let out = all;
+    for (const [key, series] of Object.entries(all)) {
+      const q = quotes[key];
+      if (!q || q.marketTime == null || !(q.price > 0) || !series.length) continue;
+      const day = toLocalDay(q.marketTime);
+      if (day >= today || day < oldest) continue;
+      if (out === all) out = { ...all };
+      out[key] = [
+        ...series.filter(([d]) => d < day),
+        [day, q.price],
+        ...series.filter(([d]) => d >= today),
+      ];
+    }
+    return out;
+  };
+  const prices = patch(history.prices);
+  const fx = patch(history.fx);
+  return prices === history.prices && fx === history.fx ? history : { ...history, prices, fx };
 }

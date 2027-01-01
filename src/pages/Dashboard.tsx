@@ -19,6 +19,7 @@ import {
   useGoalProgress,
   useValueSeries,
   useValuedInstruments,
+  useValuationHistory,
 } from "../lib/store";
 import { useHeadline, useLiveHeadline } from "../lib/headline";
 import HeadlineStatus from "../components/HeadlineStatus";
@@ -105,7 +106,7 @@ export default function Dashboard() {
   const instruments = useValuedInstruments();
   const prices = usePortfolio((s) => s.prices);
   const fx = usePortfolio((s) => s.fx);
-  const historyFile = usePortfolio((s) => s.historyFile);
+  const historyFile = useValuationHistory();
   const summary = usePortfolioSummary();
   const refreshPrices = usePortfolio((s) => s.refreshPrices);
   const pricesLoading = usePortfolio((s) => s.pricesLoading);

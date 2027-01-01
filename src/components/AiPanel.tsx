@@ -26,6 +26,7 @@ import {
   useGlideState,
   useValuedInstruments,
   usePlannedSales,
+  useValuationHistory,
 } from "../lib/store";
 import {
   futureBondCashflows,
@@ -86,7 +87,7 @@ export default function AiPanel() {
   const instruments = useValuedInstruments();
   const prices = usePortfolio((s) => s.prices);
   const fx = usePortfolio((s) => s.fx);
-  const historyFile = usePortfolio((s) => s.historyFile);
+  const historyFile = useValuationHistory();
   const bondRates = usePortfolio((s) => s.bondRates);
   const privacy = usePortfolio((s) => s.privacy);
   const series = useValueSeries();
